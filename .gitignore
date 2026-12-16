@@ -31,3 +31,19 @@ __pycache__/
 # Sistema
 Thumbs.db
 desktop.ini
+
+# Documentos, informes, pautas, rubricas y respaldos locales (no se suben a GitHub)
+*.pdf
+*.docx
+rubrica.txt
+propuestas del proyecto.txt
+PLAN.md
+TAREAS.md
+LEEME_VERSIONES.md
+1.png
+doc/
+informe/
+informe_es2/
+version_r3/informe/
+diagrama_hardware/
+respaldo_esp32_original/

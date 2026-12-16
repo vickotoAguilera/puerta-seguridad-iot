@@ -1,4 +1,0 @@
-[wokwi]
-version = 1
-firmware = 'build/nodo_sensor.ino.bin'
-elf = 'build/nodo_sensor.ino.elf'
