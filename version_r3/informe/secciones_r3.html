@@ -1,0 +1,279 @@
+<!-- ================= 1 ================= -->
+<section class="sec np" id="sec-s1" data-id="s1" data-t="1. Introducción y problemática" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>1. Introducción y problemática</h1>
+<p>El control de acceso físico en instalaciones corporativas, laboratorios y salas de servidores enfrenta dos problemáticas operacionales y de seguridad recurrentes: la <b>suplantación de identidad</b> mediante tarjetas o credenciales estáticas que pueden extraviarse, fotografiarse o prestarse entre terceros, y la <b>indisponibilidad del acceso</b> cuando falla el lector biométrico principal, el trabajador no porta su credencial física o se degrada la iluminación ambiental.</p>
+<p>El presente informe documenta el diseño, construcción, programación y validación experimental del prototipo del <b>@@PROYECTO@@</b>, desarrollado en el marco de la asignatura <b>@@ASIGNATURA@@</b>. Esta versión del prototipo se implementa íntegramente con <b>dos placas Arduino UNO R3</b> que se comunican de forma inalámbrica mediante <b>Bluetooth</b> utilizando dos módulos HC-05, tal como lo plantea la guía de la evaluación (prototipo en Arduino con antena Bluetooth o WiFi y envío de información serial a otro microcontrolador).</p>
+<p>En la capa física IoT, el primer microcontrolador (<b>Nodo SENSOR</b>) detecta de manera autónoma la presencia de una persona frente al acceso mediante un transductor ultrasónico HC-SR04 y transmite el evento por Bluetooth en formato JSON. El segundo microcontrolador (<b>Nodo PUERTA</b>) recibe ese aviso, además de las órdenes de autorización (<code>'A'</code>) o rechazo (<code>'D'</code>), y acciona un servomotor SG90 que gobierna la barrera física y los indicadores luminosos LED de estado.</p>
+<p><b>Nota de arquitectura:</b> las dos placas Arduino son nodos de campo (una <i>sensa</i> y la otra <i>actúa</i>); ninguna captura rostros ni códigos QR. La verificación de identidad corresponde al teléfono Escáner (Kotlin + CameraX) y al servidor con su base de datos, que se integrarán en etapas posteriores del proyecto. En esta evaluación la orden de aprobar o denegar se simula escribiendo <code>A</code> o <code>D</code> en el monitor serie, igual que en la guía de prototipado de la asignatura.</p>
+</div></section>
+
+<!-- ================= 2 ================= -->
+<section class="sec np" id="sec-s2" data-id="s2" data-t="2. Propuestas evaluadas y justificación" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>2. Propuestas evaluadas y justificación</h1>
+<p>Durante la etapa inicial de definición de la problemática, el equipo planteó tres ideas de proyecto IoT con comunicación inalámbrica, y las contrastó según su alcance funcional, la interacción entre sensores y actuadores y los criterios de la rúbrica de la evaluación.</p>
+<table>
+<tr><th>Idea evaluada</th><th>Descripción</th><th>Componentes proyectados</th><th>Limitación identificada</th></tr>
+<tr><td><b>1. Estación de monitoreo ambiental para servidores</b></td><td>Lectura continua de temperatura y humedad en salas de servidores, con envío de los datos a un panel.</td><td>Microcontrolador, sensor DHT22, Firebase y panel web en Next.js.</td><td>Sin actuadores ni interacción directa con el usuario; su lógica es lineal (lectura periódica y envío pasivo de telemetría).</td></tr>
+<tr><td><b>2. Sistema de alerta temprana e intrusión perimetral</b></td><td>Red de seguridad que detecta movimientos no autorizados en horarios restringidos y notifica al celular.</td><td>Microcontrolador, sensores PIR, sensores magnéticos de puerta y notificaciones Push.</td><td>Sistema reactivo estándar; solo notifica, no controla un actuador electromecánico ni valida la identidad de las personas.</td></tr>
+<tr><td><b>3. Control de acceso físico inteligente con visor facial (Seleccionada)</b></td><td>Puerta o torniquete automatizado que valida la identidad de la persona mediante su rostro (visto por un celular) o, como alternativa, con un QR dinámico desde su propio teléfono.</td><td>Dos microcontroladores (sensor HC-SR04 y servo SG90 con LEDs), módulos Bluetooth HC-05, API Python en Docker, base de datos y apps móviles en Kotlin.</td><td>Mayor complejidad de integración; por eso se acota la primera fase a la capa IoT y a la maqueta funcional.</td></tr>
+</table>
+<h2>2.1 Comparación frente a los criterios de la rúbrica</h2>
+<p>La siguiente matriz resume la valoración del equipo sobre qué tan bien permite cada idea demostrar los criterios evaluados (Bajo = apenas se puede demostrar; Medio = se demuestra de forma parcial; Alto = se demuestra de forma completa).</p>
+<table>
+<tr><th>Criterio de la rúbrica</th><th>Idea 1: Monitoreo ambiental</th><th>Idea 2: Alerta de intrusión</th><th>Idea 3: Acceso con visor facial</th></tr>
+<tr><td><b>1.1.1.1 Descripción de componentes</b></td><td>Medio: pocos componentes distintos.</td><td>Medio: sensores y notificación.</td><td>Alto: sensor, actuador, módulos inalámbricos, apps y servidor.</td></tr>
+<tr><td><b>1.1.2.2 Brechas de seguridad</b></td><td>Bajo: solo exposición de telemetría.</td><td>Medio: red y notificaciones.</td><td>Alto: biometría, QR, enlace inalámbrico, firmware y acceso físico.</td></tr>
+<tr><td><b>1.1.3.3 Integración de sensores y actuadores</b></td><td>Bajo: solo sensores, sin actuadores.</td><td>Medio: sensores y alerta, sin actuador electromecánico.</td><td>Alto: sensor ultrasónico, servomotor y LEDs trabajando en conjunto.</td></tr>
+<tr><td><b>1.1.3.4 Programación de tareas autónomas</b></td><td>Bajo: lectura y envío periódico.</td><td>Medio: detección y aviso.</td><td>Alto: detección por cambio de estado y máquina de estados de la puerta.</td></tr>
+<tr><td><b>1.1.4.5 Lectura inalámbrica de sensores</b></td><td>Alto: es su función principal.</td><td>Alto: eventos de los sensores.</td><td>Alto: el nodo sensor informa la presencia por el enlace inalámbrico.</td></tr>
+<tr><td><b>1.1.4.6 Escritura inalámbrica a actuadores</b></td><td>Bajo: no tiene actuadores.</td><td>Bajo: solo notificaciones.</td><td>Alto: la orden de abrir o denegar llega por el enlace y mueve el servo y los LEDs.</td></tr>
+</table>
+<h2>2.2 Por qué se eligió el control de acceso con visor facial</h2>
+<ul>
+<li><b>Cubre los seis criterios de la rúbrica:</b> es la única idea que combina sensores, actuadores electromecánicos y comunicación inalámbrica en ambos sentidos (lectura del sensor y escritura al actuador), lo que permite demostrar cada criterio con evidencia real.</li>
+<li><b>Mayor superficie de análisis de seguridad:</b> al involucrar rostros, códigos QR, enlace inalámbrico, firmware y acceso físico, permite identificar y mitigar brechas concretas con lenguaje técnico, en lugar de riesgos genéricos.</li>
+<li><b>Arquitectura distribuida:</b> Desacopla las responsabilidades del sistema. Los dos Arduino UNO R3 operan exclusivamente como nodos de campo para sensado y actuación física (no capturan ni procesan rostros ni QR), mientras que el procesamiento biométrico, la validación criptográfica y la persistencia residirán protegidos en un servidor central contenedorizado (Docker) en las etapas posteriores.</li>
+<li><b>Aplicación práctica de la Tríada CID:</b> Garantiza la <i>Confidencialidad</i> al almacenar únicamente vectores matemáticos (embeddings faciales) en lugar de fotografías crudas (en cumplimiento de la Ley N° 21.719 sobre protección de datos personales); asegura la <i>Integridad</i> mediante tokens dinámicos TOTP de 30 segundos generados con <code>Android Keystore</code> que impiden la reutilización de capturas de pantalla; y preserva la <i>Disponibilidad</i> mediante el mecanismo híbrido rostro + QR dinámico.</li>
+<li><b>Mitigación del factor humano:</b> Reduce la fricción operativa y la ansiedad tecnológica del trabajador cuando falla la lectura facial por condiciones de luz, ofreciendo una vía de contingencia inmediata desde su teléfono móvil.</li>
+<li><b>Continuidad con el proyecto final:</b> es una base que crece con las unidades siguientes (apps Kotlin, servidor y base de datos) sin tener que cambiar de idea.</li>
+</ul>
+<h2>2.3 Alcance de esta maqueta y puntos por validar con el docente</h2>
+<p>La implementación de <b>dos microcontroladores</b> (Nodo SENSOR y Nodo PUERTA) en esta maqueta responde a la exigencia establecida por el docente en la rúbrica de evaluación, que requiere un prototipo con al menos dos microcontroladores, sensores y actuadores comunicados de forma inalámbrica. Por lo tanto, corresponde a un <b>prototipo académico de la Unidad 1</b> y <b>no representa el modelo final</b> del proyecto, cuya arquitectura definitiva se definirá y validará posteriormente en conjunto con el docente.</p>
+<p>Puntos técnicos que el equipo plantea validar con el docente:</p>
+<ul>
+<li><b>Medio inalámbrico:</b> el Arduino UNO R3 no incluye radio propia; se utilizó Bluetooth mediante el módulo HC-05. Se consultará si se prefiere WiFi con un módulo ESP8266 u otra alternativa.</li>
+<li><b>Topología del enlace:</b> un HC-05 admite una sola conexión a la vez, por lo que la integración posterior del teléfono Escáner deberá definirse (por ejemplo, un canal adicional o un módulo con más capacidad).</li>
+<li><b>Ruta de la información:</b> en este prototipo los dos microcontroladores se comunican directamente por Bluetooth; en el modelo final podría pasar por el servidor central.</li>
+</ul>
+</div></section>
+
+<!-- ================= 3 ================= -->
+<section class="sec np" id="sec-s3" data-id="s3" data-t="3. Componentes utilizados" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>3. Componentes utilizados</h1>
+<p>La siguiente tabla identifica cada uno de los componentes de hardware y software que integran la solución, detallando su rol dentro del sistema y sus especificaciones técnicas de hoja de datos (datasheet).</p>
+<table>
+<tr><th>Componente</th><th>Función en el sistema</th><th>Características y especificaciones técnicas</th></tr>
+<tr><td><b>Arduino UNO R3 (x2 unidades)</b></td><td>Cerebro de cada nodo IoT: el Nodo #1 procesa el sensor de entrada y el Nodo #2 gobierna la barrera y los LEDs de estado. No participan en la captura ni validación de rostro o QR.</td><td>Microcontrolador ATmega328P de 8 bits a 16 MHz; 32 KB Flash (0,5 KB bootloader); 2 KB SRAM; 1 KB EEPROM; 14 pines digitales (6 con PWM) y 6 entradas analógicas; tensión lógica y de operación de 5 V; alimentación por USB o 7–12 V en el conector; sin radio integrada (requiere módulo externo).</td></tr>
+<tr><td><b>Módulo Bluetooth HC-05 (x2 unidades)</b></td><td>Provee el enlace inalámbrico entre ambos nodos. Funciona como puente serie transparente (perfil SPP): lo que el sketch escribe por <code>SoftwareSerial</code> en un nodo sale por el aire y llega al otro nodo como si fuera un cable.</td><td>Bluetooth 2.0 + EDR, banda 2,4 GHz, alcance típico de 10 m; modos maestro y esclavo; velocidad por defecto 9600 baudios (38400 en modo AT); alimentación 3,6–6 V, <b>lógica de 3,3 V</b> en RX/TX; PIN de emparejamiento por defecto 1234.</td></tr>
+<tr><td><b>Sensor ultrasónico HC-SR04</b></td><td>Detecta de forma no invasiva la presencia y distancia de un usuario frente al tótem de acceso (Nodo SENSOR).</td><td>Tensión de operación: 5 V DC; corriente de trabajo: 15 mA; frecuencia acústica: 40 kHz; rango de medición: 2 cm a 400 cm; resolución: ±0,3 cm; ángulo efectivo: &lt; 15°; disparo por pulso TTL de 10 µs en pin TRIG y lectura de ancho de pulso en pin ECHO.</td></tr>
+<tr><td><b>Micro servomotor SG90</b></td><td>Actuador electromecánico encargado de levantar (90°) y bajar (0°) el brazo de la barrera del torniquete (Nodo PUERTA).</td><td>Voltaje de operación: 4,8 V – 6,0 V DC; torque de retención: 1,8 kg·cm (a 4,8 V); velocidad de giro: 0,1 s / 60°; rango angular: 0° a 180°; control por modulación de ancho de pulso (PWM) a 50 Hz (pulso útil de 500 µs a 2400 µs).</td></tr>
+<tr><td><b>Diodos LED (verde, rojo y testigo)</b></td><td>Retroalimentación visual: verde indica acceso autorizado, rojo indica acceso denegado y el LED amarillo del nodo sensor indica presencia activa.</td><td>Encapsulado difuso de 5 mm; tensión directa (Vf): ~2,0 V (rojo) y ~2,2 V (verde); corriente nominal de operación: 10–15 mA; salida digital GPIO a 5 V.</td></tr>
+<tr><td><b>Resistencias axiales de 220 Ω (x3)</b></td><td>Limitan la corriente que circula desde los pines D7, D8 y D13 hacia los diodos LED para protegerlos y proteger al microcontrolador.</td><td>Película de carbón de 220 Ω, 1/4 W, tolerancia ±5 %. Según la Ley de Ohm: <i>I = (5 V − 2,0 V) / 220 Ω ≈ 13,6 mA</i> (bajo el máximo recomendado de 20 mA por pin del ATmega328P).</td></tr>
+<tr><td><b>Divisor de tensión 1 kΩ / 2 kΩ (x2)</b></td><td>Adapta la señal de 5 V del pin D11 (TX del Arduino) a los 3,3 V que tolera el pin RX del HC-05.</td><td><i>Vout = 5 V × 2 kΩ / (1 kΩ + 2 kΩ) ≈ 3,33 V</i>. El sentido contrario (TX del HC-05 hacia D10) no requiere adaptación, porque 3,3 V es leído como nivel alto por el ATmega328P.</td></tr>
+<tr><td><b>Protoboard, cables Dupont y cartón rígido</b></td><td>Interconexión eléctrica sin soldadura y estructura física de la maqueta del torniquete a escala.</td><td>Placa de pruebas de 400/830 puntos con buses de alimentación laterales; conductores jumper Macho-Macho y Macho-Hembra AWG 22; cartón estructural de alta densidad.</td></tr>
+<tr><td><b>Dispositivo Móvil 1: Escáner / Tótem (etapa posterior)</b></td><td>Terminal fijo ubicado en la entrada de la maqueta. Captura primero el rostro del trabajador y, si no es reconocido, cambia al modo lector de código QR.</td><td>Smartphone/Tablet Android con aplicación nativa en Kotlin y API <code>CameraX</code>. La cámara permanece en reposo y se activa solo cuando el Nodo SENSOR informa presencia, lo que reduce el consumo de batería y evita captar imágenes de forma permanente (Ley N° 21.719).</td></tr>
+<tr><td><b>Dispositivo Móvil 2: App Usuario (etapa posterior)</b></td><td>Dispositivo personal del trabajador que genera la credencial temporal en caso de contingencia biométrica.</td><td>Smartphone Android con aplicación nativa en Kotlin; almacenamiento criptográfico respaldado por hardware mediante <code>Android Keystore</code> para generar QR dinámicos TOTP cada 30 segundos.</td></tr>
+<tr><td><b>Servidor Central (PC con Docker) (etapa posterior)</b></td><td>Valida identidad (biometría/TOTP), consulta la base de datos y define la orden de abrir o denegar.</td><td>Entorno <code>docker-compose</code> con contenedor API REST en Python (FastAPI/Django) y motor relacional PostgreSQL/MySQL.</td></tr>
+</table>
+<figure>
+  <img src="figuras/fig_arquitectura_r3.png" alt="Arquitectura del prototipo con dos Arduino UNO R3">
+  <figcaption><b>Figura 1.</b> Arquitectura del prototipo: Nodo SENSOR y Nodo PUERTA (Arduino UNO R3) enlazados por Bluetooth HC-05. Teléfono Escáner, App Usuario y servidor corresponden a etapas posteriores; en esta evaluación la orden A/D se simula por el monitor serie.</figcaption>
+</figure>
+</div></section>
+
+<!-- ================= 4 ================= -->
+<section class="sec np" id="sec-s4" data-id="s4" data-t="4. Análisis de brechas de seguridad" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>4. Análisis de brechas de seguridad</h1>
+<p>Se efectuó un levantamiento técnico de las vulnerabilidades y brechas de seguridad presentes en el prototipo IoT a través de sus capas (hardware de campo, enlace inalámbrico Bluetooth, servidor central y aplicaciones móviles), utilizando la taxonomía <b>OWASP Top 10 Internet of Things (IoT)</b>, la norma <b>ISO/IEC 27001</b> y la <b>Ley N° 21.719</b>.</p>
+<table>
+<tr><th>ID / Brecha identificada</th><th>Descripción técnica de la vulnerabilidad</th><th>Impacto CID</th><th>Mitigación técnica propuesta (Estándar OT / IoT)</th></tr>
+<tr><td><b>BS-01. Emparejamiento Bluetooth con PIN por defecto</b><br><span class="small">(OWASP IoT I1)</span></td><td>El módulo HC-05 viene de fábrica con PIN <code>1234</code> (o <code>0000</code>) y nombre visible. Cualquier teléfono cercano podría emparejarse como cliente y escribir en el puerto serie del nodo.</td><td>Confidencialidad e Integridad</td><td>Cambiar el PIN con comandos AT (<code>AT+PSWD</code>), renombrar el módulo, ocultarlo de la búsqueda y fijar la dirección del par autorizado con <code>AT+BIND</code> para aceptar solo al nodo conocido.</td></tr>
+<tr><td><b>BS-02. Órdenes <code>'A'</code> / <code>'D'</code> sin autenticación</b><br><span class="small">(OWASP IoT I2)</span></td><td>El Nodo PUERTA ejecuta cualquier carácter <code>'A'</code> que reciba, ya sea por Bluetooth o por USB, sin verificar quién lo envía. Un tercero que logre conectarse podría abrir la barrera.</td><td>Integridad y Disponibilidad</td><td>Reemplazar el carácter simple por un mensaje firmado con <b>HMAC-SHA256</b> (secreto compartido), contador creciente (<i>nonce</i>) y marca de tiempo con ventana de expiración corta, validados antes de accionar el servo.</td></tr>
+<tr><td><b>BS-03. Cifrado débil y ataques de repetición (replay) en el enlace Bluetooth</b><br><span class="small">(OWASP IoT I7)</span></td><td>El emparejamiento heredado de Bluetooth 2.0 usa el cifrado E0, con debilidades conocidas, y los mensajes capturados pueden retransmitirse porque no incluyen un valor único por envío.</td><td>Confidencialidad e Integridad</td><td>Agregar cifrado y control de repetición a nivel de aplicación (HMAC con contador por mensaje) y, en el modelo final, evaluar un módulo con Bluetooth Low Energy y emparejamiento seguro (LE Secure Connections).</td></tr>
+<tr><td><b>BS-04. Firmware extraíble o modificable por puerto USB / ICSP</b><br><span class="small">(OWASP IoT I4 / I8)</span></td><td>El ATmega328P del UNO no incorpora arranque seguro; con acceso físico al conector USB o a los pines ICSP se puede leer o reemplazar el programa por uno alterado.</td><td>Confidencialidad e Integridad</td><td>Activar los <i>lock bits</i> del microcontrolador, alojar ambos nodos en un gabinete sellado con interruptor anti-tamper y restringir el acceso físico a los conectores.</td></tr>
+<tr><td><b>BS-05. Inyección de órdenes por el puerto serie USB</b><br><span class="small">(OWASP IoT I2 / I8)</span></td><td>El Nodo PUERTA también acepta <code>'A'</code> / <code>'D'</code> por <code>Serial</code> (USB), útil para pruebas pero explotable: quien conecte un cable puede abrir la barrera o puentear 5 V hacia el servomotor.</td><td>Integridad y Disponibilidad</td><td>Deshabilitar la lectura de órdenes por USB en el firmware de producción y proteger físicamente el conector.</td></tr>
+<tr><td><b>BS-06. Clonación o captura de credenciales visuales QR</b><br><span class="small">(OWASP Mobile M1)</span></td><td>Si el código QR de respaldo fuese estático, un tercero podría fotografiarlo o tomar una captura de pantalla para ingresar de manera fraudulenta en otro horario.</td><td>Integridad</td><td>Reemplazar códigos estáticos por tokens dinámicos <b>TOTP (RFC 6238)</b> con vigencia de 30 segundos y semilla resguardada en <code>Android Keystore</code>, bloqueando capturas con <code>FLAG_SECURE</code>.</td></tr>
+<tr><td><b>BS-07. Exposición de datos biométricos sensibles</b><br><span class="small">(Ley N° 21.719 / OWASP I6)</span></td><td>Almacenar fotografías reales de los rostros en la base de datos constituye un riesgo crítico de privacidad y un incumplimiento normativo ante una eventual filtración.</td><td>Confidencialidad</td><td>Aplicar privacidad desde el diseño: transformar el rostro en un vector numérico unidireccional (embedding), descartar la imagen en memoria y cifrar la base de datos en reposo (AES-256).</td></tr>
+<tr><td><b>BS-08. Denegación de servicio por recursos limitados</b><br><span class="small">(OWASP IoT I3)</span></td><td>El UNO dispone de solo 2 KB de SRAM y <code>SoftwareSerial</code> inhabilita interrupciones al recibir; una ráfaga de bytes o intentos de conexión repetidos puede saturar el buffer o bloquear la atención de la puerta.</td><td>Disponibilidad</td><td>Limitar el largo de línea aceptada (el sketch descarta líneas de más de 120 caracteres), activar el temporizador perro guardián (<code>avr/wdt.h</code>) para reinicio seguro y mantener un protocolo de apertura manual de emergencia.</td></tr>
+</table>
+<p>Observación de diseño adicional: el servomotor SG90 se alimenta en el prototipo desde el pin de 5 V del Arduino. Para el modelo final se recomienda una fuente externa de 5 V con tierra común, ya que el consumo del motor al bloquearse puede superar lo que entrega el puerto USB y reiniciar la placa.</p>
+</div></section>
+
+<!-- ================= 5 ================= -->
+<section class="sec np" id="sec-s5" data-id="s5" data-t="5. Integración de sensores y actuadores" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>5. Integración de sensores y actuadores</h1>
+<p>El diseño electrónico distribuye los transductores en dos nodos independientes basados en Arduino UNO R3. Esto permite separar físicamente el punto de detección temprana en el pasillo de entrada (<b>Nodo SENSOR</b>) respecto del mecanismo electromecánico de bloqueo (<b>Nodo PUERTA</b>). En ambos nodos el módulo HC-05 se conecta a los pines digitales 10 (RX) y 11 (TX), emulados como puerto serie mediante la biblioteca <code>SoftwareSerial</code>, lo que deja libre el puerto USB para depuración.</p>
+<table>
+<tr><th>Nodo IoT</th><th>Componente conectado</th><th>Pin en Arduino UNO R3 / Alimentación</th><th>Tipo de señal y nivel eléctrico</th></tr>
+<tr><td><b>Nodo SENSOR</b><br>(UNO #1)</td><td>HC-SR04 (Pin TRIG)</td><td><code>D9</code></td><td>Salida digital TTL 5 V (pulso de disparo de 10 µs).</td></tr>
+<tr><td><b>Nodo SENSOR</b><br>(UNO #1)</td><td>HC-SR04 (Pin ECHO)</td><td><code>D8</code></td><td>Entrada digital (ancho de pulso proporcional a la distancia).</td></tr>
+<tr><td><b>Nodo SENSOR</b><br>(UNO #1)</td><td>HC-SR04 (VCC / GND)</td><td><code>5V</code> y <code>GND</code></td><td>Alimentación continua de 5 V DC y tierra común.</td></tr>
+<tr><td><b>Nodo SENSOR</b><br>(UNO #1)</td><td>LED testigo de presencia + resistencia 220 Ω</td><td><code>D13</code> → LED → 220 Ω → <code>GND</code></td><td>Salida digital de 5 V (HIGH cuando distancia &lt; 60 cm), ~13,6 mA.</td></tr>
+<tr><td><b>Nodo SENSOR</b><br>(UNO #1)</td><td>HC-05 (TX / RX)</td><td><code>D10</code> ← TX del HC-05; <code>D11</code> → RX del HC-05 (por divisor 1 kΩ/2 kΩ)</td><td>Serie TTL a 9600 baudios (5 V hacia el UNO, 3,3 V hacia el HC-05).</td></tr>
+<tr><td><b>Nodo PUERTA</b><br>(UNO #2)</td><td>Servomotor SG90 (cable naranja - señal)</td><td><code>D9</code></td><td>Salida PWM a 50 Hz (0° = barrera cerrada; 90° = barrera abierta).</td></tr>
+<tr><td><b>Nodo PUERTA</b><br>(UNO #2)</td><td>Servomotor SG90 (rojo V+ / marrón GND)</td><td><code>5V</code> y <code>GND</code></td><td>Alimentación de 5 V DC para el motor y tierra común.</td></tr>
+<tr><td><b>Nodo PUERTA</b><br>(UNO #2)</td><td>LED Verde + resistencia 220 Ω</td><td><code>D7</code> → LED → 220 Ω → <code>GND</code></td><td>Salida digital de 5 V limitada en corriente (~12,7 mA): acceso aprobado.</td></tr>
+<tr><td><b>Nodo PUERTA</b><br>(UNO #2)</td><td>LED Rojo + resistencia 220 Ω</td><td><code>D8</code> → LED → 220 Ω → <code>GND</code></td><td>Salida digital de 5 V limitada en corriente (~13,6 mA): acceso denegado.</td></tr>
+<tr><td><b>Nodo PUERTA</b><br>(UNO #2)</td><td>HC-05 (TX / RX)</td><td><code>D10</code> ← TX del HC-05; <code>D11</code> → RX del HC-05 (por divisor 1 kΩ/2 kΩ)</td><td>Serie TTL a 9600 baudios.</td></tr>
+</table>
+<figure>
+  <img src="figuras/fig_circuito_puerta_r3.png" alt="Esquema de interconexión del Nodo PUERTA">
+  <figcaption><b>Figura 2.</b> Esquema de interconexión del Nodo PUERTA (Arduino UNO R3, servomotor SG90 en D9, LED verde en D7, LED rojo en D8 con resistencias de 220 Ω y módulo HC-05 en D10/D11).</figcaption>
+</figure>
+<figure>
+  <img src="figuras/fig_circuito_sensor_r3.png" alt="Esquema de interconexión del Nodo SENSOR">
+  <figcaption><b>Figura 3.</b> Esquema de interconexión del Nodo SENSOR (Arduino UNO R3, HC-SR04 con TRIG en D9 y ECHO en D8, LED testigo en D13 y módulo HC-05 en D10/D11).</figcaption>
+</figure>
+<h2>5.1 Alcance de la simulación</h2>
+<p>Ambos nodos se simularon en <b>Wokwi</b> con la placa Arduino UNO (archivos <code>diagram.json</code> de cada nodo), incluyendo el sensor HC-SR04, el servomotor y los LEDs. El simulador no dispone del módulo HC-05, por lo que el <b>enlace Bluetooth no se simuló</b>. Como el HC-05 en modo transparente se comporta como un cable serie inalámbrico, el firmware de los nodos es el mismo que se cargará en la maqueta física: solo cambia el medio entre <code>SoftwareSerial</code> de un nodo y el del otro. Las figuras 2 y 3 son esquemas de interconexión que incluyen el HC-05 previsto para la maqueta física.</p>
+</div></section>
+
+<!-- ================= 6 ================= -->
+<section class="sec np" id="sec-s6" data-id="s6" data-t="6. Programación de tareas de sensores y actuadores" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>6. Programación de tareas de sensores y actuadores</h1>
+<p>Ambos microcontroladores fueron programados en C++ con el entorno Arduino (núcleo <code>arduino:avr</code> 1.8.8) siguiendo un diseño <b>autónomo y no bloqueante</b> basado en el temporizador interno <code>millis()</code>. Esto evita llamadas <code>delay()</code> extensas que congelarían la lectura del puerto Bluetooth y del puerto serie.</p>
+<h2>6.1 Lógica autónoma del Nodo SENSOR (<code>nodo_sensor_r3.ino</code>)</h2>
+<ul>
+<li><b>Muestreo periódico no bloqueante:</b> Cada <code>INTERVALO_MS = 500 ms</code>, el microcontrolador emite un pulso ultrasónico de 10 µs por <code>PIN_TRIG (D9)</code> y mide el tiempo de retorno por <code>PIN_ECHO (D8)</code> mediante <code>pulseIn(PIN_ECHO, HIGH, 30000)</code> (con timeout de 30 ms para evitar bloqueos si no hay obstáculo).</li>
+<li><b>Conversión física:</b> Calcula la distancia en centímetros con la velocidad del sonido (0,0343 cm/µs dividida por el trayecto de ida y vuelta): <code>distancia = duracion * 0.0343 / 2.0</code>.</li>
+<li><b>Detección por cambio de estado:</b> Compara la medición con el umbral <code>DISTANCIA_UMBRAL_CM = 60.0 cm</code>, actualiza el LED testigo en <code>D13</code> y ejecuta <code>reportarPresencia(presente, distancia)</code> <b>únicamente cuando el estado cambia</b> (de ausente a presente o viceversa), evitando tráfico inalámbrico redundante.</li>
+<li><b>Envío por Bluetooth:</b> El mensaje JSON se escribe con <code>bluetooth.println(cuerpo)</code> y se replica por <code>Serial</code> para depuración.</li>
+</ul>
+<pre class="code">void reportarPresencia(bool presente, float distancia) {
+  String cuerpo = String("{\"nodo\":\"sensor-entrada\",\"presente\":") + (presente ? "true" : "false") +
+                  ",\"distancia_cm\":" + String(distancia, 1) + "}";
+  bluetooth.println(cuerpo);   // hacia el Nodo PUERTA por Bluetooth (HC-05)
+  Serial.println(cuerpo);      // copia en el monitor serie USB
+}</pre>
+<h2>6.2 Máquina de estados finitos del Nodo PUERTA (<code>nodo_puerta_r3.ino</code>)</h2>
+<ul>
+<li><b>Estados definidos:</b> Implementa <code>enum Estado { CERRADA, ABIERTA, DENEGADO }</code> administrado por la transición centralizada <code>cambiarEstado(Estado nuevo)</code>, que registra la marca temporal <code>inicioEstado = millis()</code>.</li>
+<li><b>Tarea de apertura autorizada (<code>ABIERTA</code>):</b> Enciende el LED verde (<code>D7</code>), apaga el rojo (<code>D8</code>) y posiciona el servomotor en <code>90°</code>. Transcurridos <code>TIEMPO_ABIERTO_MS = 5000 ms</code> medidos con <code>millis()</code>, retorna de forma autónoma a <code>CERRADA</code>.</li>
+<li><b>Tarea de rechazo y alerta (<code>DENEGADO</code>):</b> Mantiene el servomotor en <code>0°</code>, activa el LED rojo durante <code>TIEMPO_ALERTA_MS = 2000 ms</code> y restablece el estado de reposo.</li>
+<li><b>Lectura de dos orígenes:</b> la función <code>leerPuerto()</code> procesa tanto el puerto Bluetooth como el USB. Los caracteres <code>'A'</code> / <code>'D'</code> disparan el cambio de estado y las líneas que comienzan con <code>{</code> se interpretan como el aviso de presencia del Nodo SENSOR.</li>
+</ul>
+<pre class="code">void cambiarEstado(Estado nuevo) {
+  estado = nuevo;
+  inicioEstado = millis();
+  digitalWrite(PIN_VERDE, nuevo == ABIERTA ? HIGH : LOW);
+  digitalWrite(PIN_ROJO,  nuevo == DENEGADO ? HIGH : LOW);
+  barrera.write(nuevo == ABIERTA ? ANGULO_ABIERTO : ANGULO_CERRADO);
+}</pre>
+<h2>6.3 Verificación de compilación con <code>arduino-cli</code></h2>
+<table>
+<tr><th>Nodo / Sketch</th><th>Plataforma (FQBN)</th><th>Uso de memoria Flash (Programa)</th><th>Uso de memoria SRAM (Dinámica)</th><th>Estado</th></tr>
+<tr><td><code>simulacion/nodo_puerta_r3/nodo_puerta_r3.ino</code></td><td><code>arduino:avr:uno</code> (v1.8.8)</td><td>6.740 bytes / 32.256 bytes (20 %)</td><td>664 bytes / 2.048 bytes (32 %)</td><td>Compilado OK (0 errores)</td></tr>
+<tr><td><code>simulacion/nodo_sensor_r3/nodo_sensor_r3.ino</code></td><td><code>arduino:avr:uno</code> (v1.8.8)</td><td>7.592 bytes / 32.256 bytes (23 %)</td><td>460 bytes / 2.048 bytes (22 %)</td><td>Compilado OK (0 errores)</td></tr>
+</table>
+<figure>
+  <img src="figuras/fig_serial_puerta_r3.png" alt="Monitor serie del Nodo PUERTA">
+  <figcaption><b>Figura 4.</b> Salida del monitor serie del Nodo PUERTA obtenida con Wokwi CLI al enviar las órdenes <code>A</code> y <code>D</code>: apertura con cierre automático y denegación con retorno a reposo.</figcaption>
+</figure>
+</div></section>
+
+<!-- ================= 7 ================= -->
+<section class="sec np" id="sec-s7" data-id="s7" data-t="7. Lectura de señales de sensores por conexión inalámbrica" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>7. Lectura de señales de sensores por conexión inalámbrica</h1>
+<p>El Nodo SENSOR transmite las lecturas del sensor ultrasónico por Bluetooth: el sketch escribe en <code>SoftwareSerial</code> (pines D10/D11) y el módulo HC-05, configurado como maestro y emparejado con el HC-05 esclavo del Nodo PUERTA, lo envía por el aire a 9600 baudios. Cada evento se emite como una línea JSON:</p>
+<pre class="code">{"nodo":"sensor-entrada","presente":true,"distancia_cm":40.2}</pre>
+<p>El Nodo PUERTA recibe la línea completa (terminada en salto de línea), la valida por su carácter inicial <code>{</code> y detecta la presencia buscando el campo <code>"presente":true</code>. Con ello queda establecida la lectura de la señal del sensor a través de la conexión inalámbrica entre ambos microcontroladores.</p>
+<figure>
+  <img src="figuras/fig_serial_sensor_r3.png" alt="Monitor serie del Nodo SENSOR">
+  <figcaption><b>Figura 5.</b> Salida del monitor serie del Nodo SENSOR en Wokwi CLI: evento de presencia a 40,2 cm y evento de retiro a 200,6 cm, cada uno emitido una sola vez por cambio de estado.</figcaption>
+</figure>
+<h2>7.1 Resultados experimentales obtenidos en la simulación</h2>
+<table>
+<tr><th>Escenario de prueba en Wokwi CLI</th><th>Distancia configurada</th><th>Mensaje JSON emitido por el nodo</th><th>Resultado obtenido</th></tr>
+<tr><td><b>Prueba 1:</b> Persona se acerca al tótem (&lt; 60 cm)</td><td>40,0 cm</td><td><code>{"nodo":"sensor-entrada","presente":true,"distancia_cm":40.2}</code></td><td>Detección correcta (error de medición simulado de +0,2 cm) y evento emitido.</td></tr>
+<tr><td><b>Prueba 2:</b> Persona se retira del acceso (≥ 60 cm)</td><td>200,0 cm</td><td><code>{"nodo":"sensor-entrada","presente":false,"distancia_cm":200.6}</code></td><td>Cambio de estado detectado y notificación de despeje emitida.</td></tr>
+<tr><td><b>Balance del ciclo completo</b></td><td>40 cm → 200 cm</td><td>2 transiciones de estado / 2 mensajes emitidos</td><td>Un mensaje por cambio de estado, sin envíos redundantes en el escenario probado.</td></tr>
+</table>
+<p><b>Limitación declarada:</b> el simulador no incluye el módulo HC-05, por lo que estas pruebas verifican la lectura del sensor y la emisión del mensaje, no el transporte por Bluetooth. La medición de pérdida de paquetes y alcance real queda pendiente para la prueba con los módulos físicos en la maqueta.</p>
+</div></section>
+
+<!-- ================= 8 ================= -->
+<section class="sec np" id="sec-s8" data-id="s8" data-t="8. Escritura de señales a actuadores por conexión inalámbrica" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>8. Escritura de señales a actuadores por conexión inalámbrica</h1>
+<p>Una vez validada la identidad del trabajador, la orden de accionamiento se escribe hacia el Nodo PUERTA como un carácter por el enlace Bluetooth: <code>'A'</code> aprueba y <code>'D'</code> deniega. El Nodo PUERTA revisa continuamente su puerto Bluetooth dentro del bucle no bloqueante y, tras ejecutar la orden, devuelve un acuse de estado por el mismo enlace.</p>
+<table>
+<tr><th>Orden recibida</th><th>Acción comandada</th><th>Respuesta de los actuadores físicos</th><th>Acuse devuelto por Bluetooth</th></tr>
+<tr><td><code>'A'</code></td><td>Autorizar el ingreso del usuario validado</td><td>El servomotor SG90 gira de <b>0° a 90°</b> levantando la barrera y se enciende el <b>LED verde (D7)</b> durante 5.000 ms; luego retorna a 0° automáticamente.</td><td><code>estado:abierta</code></td></tr>
+<tr><td><code>'D'</code></td><td>Rechazar el acceso y activar señal de alerta</td><td>El servomotor permanece bloqueado en <b>0°</b> y se enciende el <b>LED rojo (D8)</b> durante 2.000 ms; luego se apaga volviendo a reposo.</td><td><code>estado:denegado</code></td></tr>
+<tr><td>(temporizador)</td><td>Cierre automático tras el tiempo de apertura o de alerta</td><td>Servo en 0° y ambos LED apagados.</td><td><code>estado:cerrada</code></td></tr>
+</table>
+<h2>8.1 Resultados obtenidos en la simulación</h2>
+<ul>
+<li><b>Orden <code>'A'</code>:</b> el nodo respondió <code>Acceso aprobado, barrera abierta</code> y, sin nueva orden, volvió a <code>Barrera cerrada</code> por temporizador (figura 4).</li>
+<li><b>Orden <code>'D'</code>:</b> el nodo respondió <code>Acceso denegado</code> y volvió a <code>Barrera cerrada</code> por temporizador.</li>
+<li><b>Tiempos configurados:</b> 5.000 ms para la apertura y 2.000 ms para la alerta, definidos en constantes del sketch y gestionados con <code>millis()</code> sin bloquear la lectura de órdenes.</li>
+<li><b>Alcance de la verificación:</b> en el simulador las órdenes se ingresaron por el puerto serie USB, que el sketch procesa con la misma función que el puerto Bluetooth. La latencia de extremo a extremo por Bluetooth no se midió en esta etapa y se evaluará en la maqueta física.</li>
+</ul>
+</div></section>
+
+<!-- ================= 9 ================= -->
+<section class="sec np" id="sec-s9" data-id="s9" data-t="9. Aplicaciones móviles y mockups" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>9. Aplicaciones móviles y mockups</h1>
+<p>El ecosistema completo del proyecto contempla la integración con dos aplicaciones móviles nativas desarrolladas en <b>Kotlin para Android</b> (o bien un esquema híbrido con panel en <b>Next.js</b> en el computador central y aplicación móvil en <b>Kotlin</b> cuando se opera con un único teléfono en laboratorio). Estas aplicaciones corresponden a etapas posteriores; a continuación se presentan las interfaces proyectadas:</p>
+<ul>
+<li><b>Aplicación 1 — Escáner / Tótem de Acceso (Kotlin + CameraX):</b> Se activa en la entrada tras recibir la señal del Nodo SENSOR. Intenta primero el reconocimiento facial; si el rostro no es tomado, dispone de un apartado de lectura de QR cuyo código se verifica contra la base de datos. En ambos casos consulta al servidor central y despliega retroalimentación visual sincronizada con los LEDs del Nodo PUERTA.</li>
+<li><b>Aplicación 2 — Credencial de Contingencia del Usuario (Kotlin + Android Keystore):</b> Genera códigos QR dinámicos basados en el algoritmo TOTP que se renuevan cada 30 segundos, permitiendo destrabar el acceso de forma segura cuando falla el reconocimiento biométrico.</li>
+</ul>
+<h2>9.1 Rol de cada elemento del sistema</h2>
+<table>
+<tr><th>Elemento</th><th>Rol</th><th>Comunicación</th></tr>
+<tr><td><b>Arduino UNO R3 #1 — Nodo SENSOR</b></td><td>Detecta presencia con HC-SR04 y avisa que alguien llegó.</td><td>Bluetooth (JSON) → Nodo PUERTA</td></tr>
+<tr><td><b>Teléfono Escáner</b></td><td>Captura el rostro; si falla, lee el QR. (Etapa posterior)</td><td>Hacia el servidor</td></tr>
+<tr><td><b>App Usuario</b></td><td>Genera el QR dinámico TOTP de contingencia. (Etapa posterior)</td><td>Se muestra en pantalla y lo lee el Escáner</td></tr>
+<tr><td><b>Servidor + BD</b></td><td>Compara el vector facial o el token QR con la base de datos y decide. (Etapa posterior)</td><td>Orden <code>'A'</code> / <code>'D'</code> → Nodo PUERTA</td></tr>
+<tr><td><b>Arduino UNO R3 #2 — Nodo PUERTA</b></td><td>Ejecuta la orden: levanta la barrera (aprobado) o enciende el LED rojo (denegado).</td><td>Recibe por Bluetooth y USB</td></tr>
+</table>
+<h2>9.2 Funcionamiento paso a paso (explicación sencilla)</h2>
+<p><b>¿Cómo sabe el sistema que alguien llegó?</b> El Nodo SENSOR usa un sensor de proximidad ultrasónico (HC-SR04). Funciona como el sonar de un murciélago: emite un sonido tan agudo que el oído humano no lo escucha, el sonido choca contra lo que tenga delante y regresa como un eco. El microcontrolador mide cuánto tardó el eco en volver y, con ese tiempo, calcula la distancia en centímetros. Esa medición se repite cada medio segundo.</p>
+<p>Si la distancia es <b>menor a 60 cm</b>, el sistema entiende que hay una persona parada frente al acceso y enciende un LED testigo. Cuando la persona se aleja (más de 60 cm), lo registra como que ya no hay nadie. El sensor <b>solo avisa cuando algo cambia</b> (llegó alguien o se fue), no envía mensajes todo el tiempo.</p>
+<p><b>¿Qué pasa después?</b></p>
+<ol>
+<li><b>Aviso de llegada:</b> el Nodo SENSOR envía por Bluetooth un mensaje corto, por ejemplo <code>{"nodo":"sensor-entrada","presente":true,"distancia_cm":40.2}</code>, que significa "hay una persona a 40,2 cm". El módulo HC-05 actúa como un cable invisible entre las dos placas.</li>
+<li><b>Se enciende el escáner (etapa posterior):</b> el teléfono Escáner activa su cámara; mientras nadie está cerca permanece en reposo.</li>
+<li><b>Identificación (etapa posterior):</b> el Escáner intenta reconocer el rostro. Si no puede (poca luz, rostro tapado, etc.), la persona abre la app en su propio teléfono y muestra un código QR que cambia cada 30 segundos, y el Escáner lo lee.</li>
+<li><b>Decisión (etapa posterior):</b> el rostro (convertido a números, no la foto) o el QR se compara con la base de datos del servidor, que decide si la persona tiene permiso.</li>
+<li><b>Acción en la puerta:</b> la orden llega al Nodo PUERTA. Si es <code>'A'</code>, el servomotor levanta la barrera, se enciende el LED verde y a los 5 segundos se cierra sola. Si es <code>'D'</code>, se enciende el LED rojo durante 2 segundos y la barrera no se mueve. En esta evaluación esa orden se escribe a mano en el monitor serie.</li>
+</ol>
+<p><b>Idea clave:</b> el sensor <i>no abre la puerta ni identifica a nadie</i>; solo avisa que hay alguien. La decisión de dejar pasar o no la toma siempre la capa de validación.</p>
+<figure>
+  <img src="figuras/mock_escaner.png" alt="Mockup App Escáner Tótem">
+  <figcaption><b>Figura 6.</b> Mockup de la aplicación móvil Escáner (Tótem) activada al detectarse presencia desde el Nodo SENSOR.</figcaption>
+</figure>
+<figure>
+  <img src="figuras/mock_acceso_aprobado.png" alt="Mockup Acceso Aprobado">
+  <figcaption><b>Figura 7.</b> Mockup de pantalla de acceso aprobado en el Tótem, asociada a la orden <code>'A'</code> hacia el Nodo PUERTA.</figcaption>
+</figure>
+<figure>
+  <img src="figuras/mock_acceso_denegado.png" alt="Mockup Acceso Denegado">
+  <figcaption><b>Figura 8.</b> Mockup de pantalla de acceso denegado e instrucción de contingencia, asociada a la orden <code>'D'</code>.</figcaption>
+</figure>
+<figure>
+  <img src="figuras/mock_qr_usuario.png" alt="Mockup App Usuario QR Dinámico">
+  <figcaption><b>Figura 9.</b> Mockup de la aplicación móvil del trabajador generando el código QR dinámico TOTP (vigencia de 30 segundos) respaldado por Android Keystore.</figcaption>
+</figure>
+</div></section>
+
+<!-- ================= 10 ================= -->
+<section class="sec np" id="sec-s10" data-id="s10" data-t="10. Prototipo físico (Maqueta)" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>10. Prototipo físico (Maqueta)</h1>
+<p>Se diseñó la maqueta a escala de un pasillo y torniquete de acceso construido en cartón rígido estructural. La disposición física separa la zona de aproximación —donde se aloja el <b>Nodo SENSOR</b> con las dos cápsulas del transductor ultrasónico HC-SR04 orientadas hacia el corredor de entrada— y el pilar del torniquete —donde se monta el <b>Nodo PUERTA</b> con el eje del servomotor SG90 solidario al brazo móvil de la barrera y los LEDs verde y rojo visibles en el cabezal superior—. Cada nodo lleva su módulo HC-05 para el enlace Bluetooth entre pilares.</p>
+<figure>
+  <img src="figuras/fig_maqueta_r3.png" alt="Diseño de la maqueta física del prototipo">
+  <figcaption><b>Figura 10.</b> Disposición estructural de la maqueta del torniquete con ubicación del Nodo SENSOR (HC-SR04 + UNO #1 + HC-05) y del Nodo PUERTA (SG90 + LEDs + UNO #2 + HC-05).</figcaption>
+</figure>
+</div></section>
+
+<!-- ================= 11 ================= -->
+<section class="sec np" id="sec-s11" data-id="s11" data-t="11. Conclusiones y referencias" data-v="1" data-by="Víctor Aguilera y Brayan Castillo" data-at="2026-11-02T18:00:00.000Z"><div class="body">
+<h1>11. Conclusiones y referencias</h1>
+<h2>11.1 Conclusiones</h2>
+<ul>
+<li>Se diseñó y programó un prototipo IoT compuesto por <b>dos microcontroladores Arduino UNO R3</b> con sensor ultrasónico, servomotor y LEDs, comunicados por Bluetooth mediante dos módulos HC-05, y se verificó en simulación la lectura del sensor, la emisión del aviso de presencia y la ejecución de las órdenes de apertura y denegación.</li>
+<li>La separación entre el <b>Nodo SENSOR</b> (detección ultrasónica y envío del evento solo por cambio de estado) y el <b>Nodo PUERTA</b> (máquina de estados con servomotor y señalización LED) se implementó con <code>millis()</code> y sin bloqueos del bucle principal. Ambos sketches compilan con un uso de memoria bajo (20–23 % de Flash y 22–32 % de SRAM).</li>
+<li>El análisis de ciberseguridad identificó ocho brechas bajo el marco OWASP IoT Top 10, ISO/IEC 27001 y la Ley N° 21.719, con mitigaciones técnicas para el enlace Bluetooth, el firmware y las credenciales móviles dinámicas.</li>
+<li>Quedan pendientes, y se definirán con el docente, la medición de pérdida de paquetes y latencia con los módulos HC-05 físicos, la integración de las aplicaciones Kotlin y del servidor, y la definición del modelo final.</li>
+</ul>
+<h2>11.2 Referencias bibliográficas</h2>
+<ul>
+<li>Arduino. (2024). <i>Arduino UNO R3 Datasheet y documentación de SoftwareSerial y Servo</i>. https://docs.arduino.cc</li>
+<li>ITead Studio. (2010). <i>HC-05 Bluetooth to Serial Port Module Datasheet</i>.</li>
+<li>Ministerio Secretaría General de la Presidencia. (2024). <i>Ley N° 21.719: Regula la protección y el tratamiento de los datos personales y crea la Agencia de Protección de Datos Personales</i>. Diario Oficial de la República de Chile.</li>
+<li>OWASP Foundation. (2018). <i>OWASP Internet of Things (IoT) Top 10 Project</i>. https://owasp.org/www-project-internet-of-things/</li>
+<li>Wokwi. (2026). <i>Wokwi Simulator &amp; CLI Documentation</i>. https://docs.wokwi.com</li>
+</ul>
+</div></section>
+

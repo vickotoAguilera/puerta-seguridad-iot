@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "author": "Victor Aguilera y Brayan Castillo",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "ultra", "top": -120, "left": 150, "attrs": { "distance": "200" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "ultra:VCC", "esp:5V", "red", [ "h0" ] ],
+    [ "ultra:GND", "esp:GND.2", "black", [ "h0" ] ],
+    [ "ultra:TRIG", "esp:5", "green", [ "h0" ] ],
+    [ "ultra:ECHO", "esp:18", "blue", [ "h0" ] ]
+  ],
+  "dependencies": {}
+}

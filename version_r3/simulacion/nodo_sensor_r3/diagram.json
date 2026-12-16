@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "author": "Victor Aguilera y Brayan Castillo",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "ultra", "top": -130, "left": 200, "attrs": { "distance": "200" } },
+    { "type": "wokwi-led", "id": "ledPresencia", "top": -100, "left": 60, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -40, "left": 40, "attrs": { "value": "220" } }
+  ],
+  "connections": [
+    [ "ultra:VCC", "uno:5V", "red", [ "v0" ] ],
+    [ "ultra:GND", "uno:GND.2", "black", [ "v0" ] ],
+    [ "ultra:TRIG", "uno:9", "green", [ "v0" ] ],
+    [ "ultra:ECHO", "uno:8", "blue", [ "v0" ] ],
+    [ "ledPresencia:A", "uno:13", "yellow", [ "v0" ] ],
+    [ "ledPresencia:C", "r1:1", "black", [ "v0" ] ],
+    [ "r1:2", "uno:GND.1", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}

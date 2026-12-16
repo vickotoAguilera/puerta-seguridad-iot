@@ -1,0 +1,15 @@
+name: Prueba Nodo Sensor R3
+version: 1
+steps:
+  - wait-serial: "Listo."
+  - set-control:
+      part-id: ultra
+      control: distance
+      value: 40
+  - wait-serial: '"presente":true'
+  - set-control:
+      part-id: ultra
+      control: distance
+      value: 200
+  - wait-serial: '"presente":false'
+  - delay: 1000ms

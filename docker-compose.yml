@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: acceso
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: acceso
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  api:
+    build: ./servidor
+    environment:
+      DATABASE_URL: postgresql+psycopg://acceso:${DB_PASSWORD}@db:5432/acceso
+      API_KEY_ADMIN: ${API_KEY_ADMIN}
+      ADMIN_USUARIO: ${ADMIN_USUARIO:-}
+      ADMIN_CONTRASENA: ${ADMIN_CONTRASENA:-}
+      PUERTA_URL: ${PUERTA_URL:-}
+      PUERTA_TOKEN: ${PUERTA_TOKEN:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    restart: unless-stopped
+
+volumes:
+  pgdata:

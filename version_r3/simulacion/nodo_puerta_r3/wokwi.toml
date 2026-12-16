@@ -1,0 +1,4 @@
+[wokwi]
+version = 1
+firmware = 'build/nodo_puerta_r3.ino.hex'
+elf = 'build/nodo_puerta_r3.ino.elf'

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "author": "Victor Aguilera y Brayan Castillo",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-servo", "id": "servo1", "top": -130, "left": 200, "attrs": {} },
+    { "type": "wokwi-led", "id": "ledVerde", "top": -110, "left": 60, "attrs": { "color": "green" } },
+    { "type": "wokwi-led", "id": "ledRojo", "top": -110, "left": 110, "attrs": { "color": "red" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -50, "left": 50, "attrs": { "value": "220" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": -50, "left": 100, "attrs": { "value": "220" } }
+  ],
+  "connections": [
+    [ "servo1:PWM", "uno:9", "orange", [ "v0" ] ],
+    [ "servo1:V+", "uno:5V", "red", [ "v0" ] ],
+    [ "servo1:GND", "uno:GND.2", "black", [ "v0" ] ],
+    [ "ledVerde:A", "uno:7", "green", [ "v0" ] ],
+    [ "ledVerde:C", "r1:1", "black", [ "v0" ] ],
+    [ "ledRojo:A", "uno:8", "red", [ "v0" ] ],
+    [ "ledRojo:C", "r2:1", "black", [ "v0" ] ],
+    [ "r1:2", "uno:GND.1", "black", [ "v0" ] ],
+    [ "r2:2", "uno:GND.1", "black", [ "v0" ] ]
+  ],
+  "dependencies": {}
+}

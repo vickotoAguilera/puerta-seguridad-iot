@@ -1,0 +1,11 @@
+name: Prueba Nodo Puerta R3
+version: 1
+steps:
+  - wait-serial: "Listo."
+  - write-serial: "A"
+  - wait-serial: "barrera abierta"
+  - wait-serial: "Barrera cerrada"
+  - write-serial: "D"
+  - wait-serial: "Acceso denegado"
+  - wait-serial: "Barrera cerrada"
+  - delay: 1000ms

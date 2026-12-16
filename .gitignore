@@ -1,0 +1,33 @@
+# Secretos y credenciales locales (no se suben)
+.env
+.env.*
+!.env.example
+**/local.properties
+version_r3/esp32c3/nodo_puerta_c3/config_wifi.h
+
+# Herramientas de asistencia / editor (no se suben)
+CLAUDE.md
+AGENTS.md
+.claude/
+.agents/
+.gemini/
+.vscode/
+
+# Dependencias y build
+node_modules/
+dist/
+build/
+**/build/
+.pio/
+.gradle/
+**/.gradle/
+.idea/
+*.iml
+*.apk
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Sistema
+Thumbs.db
+desktop.ini
