@@ -8,8 +8,13 @@
 // Serial USB a 115200 (Monitor Serie o App Escaner por OTG): A = aprobar, D = denegar,
 //   C = cerrar, E = estado en JSON. Sirve de contingencia si se cae el WiFi.
 #include <ESP32Servo.h>
+#include <Preferences.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEUtils.h>
 
-#define USAR_WIFI 1  // 0 = solo pruebas por USB
+#define USAR_WIFI 1  // 0 = solo pruebas por USB / BLE
+#define USAR_BLE  1  // 1 = respaldo Bluetooth Low Energy (BLE GATT)
 
 #if USAR_WIFI
 #include <WiFi.h>
@@ -17,6 +22,15 @@
 #include "config_wifi.h"  // WIFI_SSID y WIFI_PASS (no subir con datos reales)
 WebServer servidor(80);
 bool ipInformada = false;
+Preferences prefsWifi;
+#endif
+
+#if USAR_BLE
+const char* BLE_NOMBRE        = "Puerta-IoT-C3";
+const char* BLE_SERVICIO_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+const char* BLE_CARACT_UUID   = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+BLECharacteristic* bleCaract = nullptr;
+bool bleActivo = true;
 #endif
 
 // GPIO 2, 8 y 9 son pines de arranque del C3: no usarlos para los servos.
@@ -101,7 +115,7 @@ void cambiarEstado(Estado nuevo) {
 
 // Memoria temporal: ultimas ordenes en RAM (anillo). Si el servidor pierde contacto,
 // al reconectar puede leerlas en /eventos. 50 eventos x 8 bytes = 400 B de 320 KB de RAM.
-struct Evento { unsigned long ms; char origen; char orden; };  // origen: 'W' WiFi, 'S' serial
+struct Evento { unsigned long ms; char origen; char orden; };  // origen: 'W' WiFi, 'S' serial, 'B' BLE
 const int MAX_EVENTOS = 50;
 Evento eventos[MAX_EVENTOS];
 int totalEventos = 0;  // contador historico; el indice en el anillo es total % MAX
@@ -183,12 +197,30 @@ void responderEventos() {
 }
 
 // No bloquea: las puertas y el USB funcionan aunque el WiFi tarde o se caiga.
+void conectarWifiGuardado() {
+  prefsWifi.begin("wifi", true);
+  String ssid = prefsWifi.getString("ssid", "");
+  String pass = prefsWifi.getString("pass", "");
+  prefsWifi.end();
+
+  if (ssid.length() == 0 && strcmp(WIFI_SSID, "NOMBRE_RED") != 0) {
+    ssid = WIFI_SSID;
+    pass = WIFI_PASS;
+  }
+  if (ssid.length() > 0) {
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    Serial.print("[PUERTA] Conectando a WiFi: ");
+    Serial.println(ssid);
+  } else {
+    Serial.println("[PUERTA] Sin WiFi guardado. Usa conectar_esp_wifi.bat o config_wifi.h");
+  }
+}
+
 void iniciarWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
   WiFi.setTxPower(WIFI_POWER_8_5dBm);  // la antena del SuperMini conecta mejor con menos potencia
-  Serial.println("[PUERTA] Conectando a WiFi...");
+  conectarWifiGuardado();
 
   const char* cabeceras[] = { "X-Puerta-Token" };
   servidor.collectHeaders(cabeceras, 1);
@@ -213,6 +245,113 @@ void vigilarWifi() {
 }
 #endif
 
+#if USAR_BLE
+class CallbacksServidorBle : public BLEServerCallbacks {
+  void onDisconnect(BLEServer* pServer) override {
+    if (bleActivo) BLEDevice::startAdvertising();
+  }
+};
+
+class CallbacksCaractBle : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* pChar) override {
+    String val = pChar->getValue();
+    if (val.length() > 0) {
+      procesarOrden(val[0], 'B');
+      pChar->setValue(jsonEstado().c_str());
+    }
+  }
+  void onRead(BLECharacteristic* pChar) override {
+    pChar->setValue(jsonEstado().c_str());
+  }
+};
+
+void iniciarBle() {
+  BLEDevice::init(BLE_NOMBRE);
+  BLEServer* srv = BLEDevice::createServer();
+  srv->setCallbacks(new CallbacksServidorBle());
+  BLEService* svc = srv->createService(BLE_SERVICIO_UUID);
+  bleCaract = svc->createCharacteristic(
+    BLE_CARACT_UUID,
+    BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE
+  );
+  bleCaract->setCallbacks(new CallbacksCaractBle());
+  bleCaract->setValue(jsonEstado().c_str());
+  svc->start();
+  BLEAdvertising* adv = BLEDevice::getAdvertising();
+  adv->addServiceUUID(BLE_SERVICIO_UUID);
+  adv->setScanResponse(true);
+  BLEDevice::startAdvertising();
+  Serial.println("[PUERTA] BLE activo como Puerta-IoT-C3");
+}
+#endif
+
+String bufferSerial = "";
+
+void procesarLineaSerial(String linea) {
+  linea.trim();
+  if (linea.length() == 0) return;
+
+  if (linea.length() == 1) {
+    procesarOrden(linea[0], 'S');
+    return;
+  }
+
+#if USAR_WIFI
+  if (linea == "W:SCAN") {
+    Serial.println("[WIFI] Escaneando redes 2.4 GHz...");
+    int n = WiFi.scanNetworks();
+    for (int i = 0; i < n; i++) {
+      Serial.printf("RED:%d:%s:%d\n", i + 1, WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+    }
+    Serial.println("FIN_SCAN");
+    WiFi.scanDelete();
+    return;
+  }
+  if (linea == "W:OFF") {
+    WiFi.disconnect(true);
+    ipInformada = false;
+    Serial.println("[WIFI] Desconectado");
+    return;
+  }
+  if (linea.startsWith("W:")) {
+    String resto = linea.substring(2);
+    int sep = resto.indexOf('|');
+    if (sep > 0) {
+      String ssid = resto.substring(0, sep);
+      String pass = resto.substring(sep + 1);
+      prefsWifi.begin("wifi", false);
+      prefsWifi.putString("ssid", ssid);
+      prefsWifi.putString("pass", pass);
+      prefsWifi.end();
+      ipInformada = false;
+      WiFi.disconnect();
+      WiFi.begin(ssid.c_str(), pass.c_str());
+      Serial.print("[WIFI] Guardado y conectando a: ");
+      Serial.println(ssid);
+      return;
+    }
+  }
+#endif
+
+#if USAR_BLE
+  if (linea == "B:ON") {
+    bleActivo = true;
+    BLEDevice::startAdvertising();
+    Serial.println("[BLE] Activado (Puerta-IoT-C3)");
+    return;
+  }
+  if (linea == "B:OFF") {
+    bleActivo = false;
+    BLEDevice::getAdvertising()->stop();
+    Serial.println("[BLE] Desactivado");
+    return;
+  }
+#endif
+
+  // Si enviaron varios bytes sueltos (ej. "AA"), procesarlos uno por uno
+  for (unsigned int i = 0; i < linea.length(); i++) procesarOrden(linea[i], 'S');
+}
+
 void setup() {
   Serial.begin(115200);
   delay(500);
@@ -226,6 +365,9 @@ void setup() {
 #if USAR_WIFI
   iniciarWifi();
 #endif
+#if USAR_BLE
+  iniciarBle();
+#endif
 
   Serial.println("[PUERTA] Listo. Ordenes: A = aprobar, D = denegar, C = cerrar, E = estado");
 }
@@ -236,7 +378,22 @@ void loop() {
   vigilarWifi();
 #endif
 
-  while (Serial.available() > 0) procesarOrden(Serial.read(), 'S');
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (bufferSerial.length() > 0) {
+        procesarLineaSerial(bufferSerial);
+        bufferSerial = "";
+      }
+    } else {
+      bufferSerial += c;
+      // Si es una orden de 1 letra sin salto de linea y no empieza con W: o B:, actuar al instante
+      if (bufferSerial.length() == 1 && strchr("aAdDcCeE", c) != nullptr) {
+        procesarOrden(c, 'S');
+        bufferSerial = "";
+      }
+    }
+  }
 
   actualizarMovimiento();
 
