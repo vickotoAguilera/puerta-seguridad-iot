@@ -56,7 +56,7 @@ class Usuario(Base):
 class Acceso(Base):
     __tablename__ = "accesos"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True)
     permitido: Mapped[bool] = mapped_column(Boolean)
     motivo: Mapped[str] = mapped_column(String(80))
     fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -327,7 +327,7 @@ def panel_guardia():
         <button class="sec" onclick="cargarAccesos()">Actualizar</button>
       </div>
       <table>
-        <thead><tr><th>Estado</th><th>Usuario ID</th><th>Motivo</th><th>Fecha (UTC)</th></tr></thead>
+        <thead><tr><th>Estado</th><th>Persona</th><th>Motivo</th><th>Fecha (UTC)</th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
@@ -361,6 +361,7 @@ async function salir(){
   if(t) fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+t}}).catch(()=>{});
   mostrar(false);
 }
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function cargarAccesos(){
   const t=sessionStorage.getItem(K); if(!t)return;
   const r=await fetch('/api/accesos?limite=30',{headers:{Authorization:'Bearer '+t}});
@@ -368,7 +369,7 @@ async function cargarAccesos(){
   const list=await r.json();
   document.getElementById('tbody').innerHTML=list.map(x=>`<tr>
     <td><span class="pill ${x.permitido?'ok':'bad'}">${x.permitido?'APROBADO':'DENEGADO'}</span></td>
-    <td>${x.usuario_id??'-'}</td><td>${x.motivo}</td><td>${new Date(x.fecha).toLocaleString()}</td>
+    <td>${esc(x.nombre||(x.usuario_id!=null?'Usuario '+x.usuario_id:'-'))}</td><td>${esc(x.motivo)}</td><td>${new Date(x.fecha).toLocaleString()}</td>
   </tr>`).join('')||'<tr><td colspan="4" class="mut">Sin registros todavía</td></tr>';
 }
 async function puerta(acc){
@@ -436,7 +437,8 @@ def validar(datos: ValidarIn, fondo: BackgroundTasks, db: Session = Depends(get_
 
 DIM_VECTOR = 128
 UMBRAL_ROSTRO = float(os.environ.get("UMBRAL_ROSTRO", "0.70"))  # similitud coseno mínima
-MARGEN_ROSTRO = 0.05  # el mejor debe superar al segundo usuario por este margen
+MARGEN_ROSTRO = float(os.environ.get("MARGEN_ROSTRO", "0.05"))  # el mejor debe superar al segundo usuario por este margen
+UMBRAL_CONSISTENCIA = 0.50  # similitud mínima de cada muestra respecto al centroide en enrolamiento
 
 
 def normalizar(v: list[float]) -> list[float]:
@@ -444,6 +446,19 @@ def normalizar(v: list[float]) -> list[float]:
     if n == 0:
         raise HTTPException(422, "Vector inválido")
     return [x / n for x in v]
+
+
+def preparar_vectores_enrolamiento(vectores: list[list[float]]) -> list[list[float]]:
+    """Normaliza los vectores y comprueba por pares que pertenezcan a una misma persona."""
+    if any(len(v) != DIM_VECTOR for v in vectores):
+        raise HTTPException(422, "Dimensión de vector incorrecta")
+    normalizados = [normalizar(v) for v in vectores]
+    for i in range(len(normalizados)):
+        for j in range(i + 1, len(normalizados)):
+            sim = sum(a * b for a, b in zip(normalizados[i], normalizados[j]))
+            if sim < UMBRAL_CONSISTENCIA:
+                raise HTTPException(422, "Se detectaron rostros distintos durante la captura. Intenta de nuevo con una sola persona")
+    return normalizados
 
 
 class VectorIn(BaseModel):
@@ -456,19 +471,41 @@ class EnrolarIn(BaseModel):
     vectores: list[list[float]] = Field(min_length=3, max_length=10)
 
 
+class UsuarioConRostroIn(BaseModel):
+    nombre: str = Field(min_length=2, max_length=120)
+    consentimiento: bool
+    vectores: list[list[float]] = Field(min_length=3, max_length=10)
+
+
 @app.post("/api/rostros/enrolar", dependencies=[Depends(admin_o_clave)])
 def enrolar_rostro(datos: EnrolarIn, db: Session = Depends(get_db)):
     if not datos.consentimiento:
         raise HTTPException(422, "Falta el consentimiento de la persona")
     if db.get(Usuario, datos.usuario_id) is None:
         raise HTTPException(404, "Usuario no existe")
-    if any(len(v) != DIM_VECTOR for v in datos.vectores):
-        raise HTTPException(422, "Dimensión de vector incorrecta")
+    normalizados = preparar_vectores_enrolamiento(datos.vectores)
     momento = ahora()
-    for v in datos.vectores:
-        db.add(Rostro(usuario_id=datos.usuario_id, vector=json.dumps(normalizar(v)), consentimiento=momento))
+    for v in normalizados:
+        db.add(Rostro(usuario_id=datos.usuario_id, vector=json.dumps(v), consentimiento=momento))
     db.commit()
-    return {"ok": True, "guardados": len(datos.vectores)}
+    return {"ok": True, "guardados": len(normalizados)}
+
+
+@app.post("/api/usuarios/con-rostro", dependencies=[Depends(admin_o_clave)])
+def crear_usuario_con_rostro(datos: UsuarioConRostroIn, db: Session = Depends(get_db)):
+    """Crea el usuario y guarda sus vectores en una sola transacción (sin usuarios huérfanos)."""
+    if not datos.consentimiento:
+        raise HTTPException(422, "Falta el consentimiento de la persona")
+    normalizados = preparar_vectores_enrolamiento(datos.vectores)
+    secreto = pyotp.random_base32()
+    u = Usuario(nombre=datos.nombre.strip(), secreto=secreto)
+    db.add(u)
+    db.flush()  # asigna u.id dentro de la misma transacción
+    momento = ahora()
+    for v in normalizados:
+        db.add(Rostro(usuario_id=u.id, vector=json.dumps(v), consentimiento=momento))
+    db.commit()
+    return {"id": u.id, "nombre": u.nombre, "secreto": secreto, "guardados": len(normalizados)}
 
 
 @app.delete("/api/rostros/{usuario_id}", dependencies=[Depends(admin_o_clave)])
@@ -509,6 +546,19 @@ def validar_rostro(datos: VectorIn, fondo: BackgroundTasks, db: Session = Depend
     return ValidarOut(permitido=True, nombre=usuario.nombre, motivo="Acceso concedido")
 
 
+@app.get("/api/usuarios", dependencies=[Depends(admin_o_clave)])
+def listar_usuarios(db: Session = Depends(get_db)):
+    """Lista las personas registradas y cuántos vectores faciales tiene cada una (sin secretos)."""
+    from sqlalchemy import func
+    filas = db.execute(
+        select(Usuario.id, Usuario.nombre, Usuario.activo, func.count(Rostro.id))
+        .outerjoin(Rostro, Rostro.usuario_id == Usuario.id)
+        .group_by(Usuario.id, Usuario.nombre, Usuario.activo)
+        .order_by(Usuario.id.asc())
+    ).all()
+    return [{"id": uid, "nombre": nombre, "activo": activo, "rostros": count} for uid, nombre, activo, count in filas]
+
+
 @app.post("/api/usuarios", dependencies=[Depends(admin_o_clave)])
 def crear_usuario(datos: UsuarioIn, db: Session = Depends(get_db)):
     """Devuelve el secreto UNA vez, para cargarlo en la App Usuario."""
@@ -519,13 +569,32 @@ def crear_usuario(datos: UsuarioIn, db: Session = Depends(get_db)):
     return {"id": u.id, "nombre": u.nombre, "secreto": secreto}
 
 
+@app.delete("/api/usuarios/{usuario_id}", dependencies=[Depends(admin_o_clave)])
+def eliminar_usuario(usuario_id: int, db: Session = Depends(get_db)):
+    """Elimina la persona y sus vectores faciales, conservando el historial de accesos."""
+    u = db.get(Usuario, usuario_id)
+    if u is None:
+        raise HTTPException(404, "Usuario no existe")
+    nombre = u.nombre
+    db.query(Acceso).filter(Acceso.usuario_id == usuario_id).update({Acceso.usuario_id: None})
+    rostros_eliminados = db.query(Rostro).filter(Rostro.usuario_id == usuario_id).delete()
+    db.delete(u)
+    db.commit()
+    return {"ok": True, "id": usuario_id, "nombre": nombre, "rostros_eliminados": rostros_eliminados}
+
+
 # ---------- Historial y sincronización ----------
 
 @app.get("/api/accesos", dependencies=[Depends(operador_actual)])
 def listar_accesos(limite: int = 50, db: Session = Depends(get_db)):
-    filas = db.scalars(select(Acceso).order_by(Acceso.id.desc()).limit(max(1, min(limite, 200)))).all()
-    return [{"id": a.id, "usuario_id": a.usuario_id, "permitido": a.permitido,
-             "motivo": a.motivo, "fecha": utc(a.fecha).isoformat()} for a in filas]
+    filas = db.execute(
+        select(Acceso, Usuario.nombre)
+        .outerjoin(Usuario, Usuario.id == Acceso.usuario_id)
+        .order_by(Acceso.id.desc())
+        .limit(max(1, min(limite, 200)))
+    ).all()
+    return [{"id": a.id, "usuario_id": a.usuario_id, "nombre": nombre, "permitido": a.permitido,
+             "motivo": a.motivo, "fecha": utc(a.fecha).isoformat()} for a, nombre in filas]
 
 
 class EventoIn(BaseModel):

@@ -66,4 +66,16 @@ class PoliticasTest {
         assertNotNull(validarCredenciales("admin", "corta"))
         assertNull(validarCredenciales("admin", "12345678"))
     }
+
+    @Test fun similitudYConsistenciaDetectanOtroRostro() {
+        val a = floatArrayOf(1f, 0f, 0f)
+        val aParecido = floatArrayOf(0.95f, 0.31f, 0f)
+        val bDistinto = floatArrayOf(0f, 1f, 0f)
+        assertEquals(1f, similitudCoseno(a, a), 0.001f)
+        assertEquals(0f, similitudCoseno(a, bDistinto), 0.001f)
+        assertEquals(0f, similitudCoseno(floatArrayOf(0f, 0f), a), 0.001f)
+        assertTrue(muestraConsistente(emptyList(), a))
+        assertTrue(muestraConsistente(listOf(a), aParecido))
+        assertFalse(muestraConsistente(listOf(a, aParecido), bDistinto))
+    }
 }

@@ -43,8 +43,10 @@ private val TextoSuave = Color(0xFF9AA5C4)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // FLAG_SECURE: impide capturas de pantalla y la vista previa en recientes (el QR y el secreto son credenciales).
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_SECURE)
+        // FLAG_SECURE en release: impide capturas de pantalla (el QR y el secreto son credenciales).
+        // En debug se permite capturar para evidencias del informe.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val boveda = Boveda(applicationContext)
         setContent {
             MaterialTheme(
@@ -67,8 +69,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PantallaConfiguracion(onGuardar: (Credencial) -> Unit) {
-    var id by remember { mutableStateOf("") }
-    var secreto by remember { mutableStateOf("") }
+    var id by remember { mutableStateOf(BuildConfig.DEMO_ID) }
+    var secreto by remember { mutableStateOf(BuildConfig.DEMO_SECRETO) }
     val valido = id.toIntOrNull() != null && secreto.length >= 16 && Totp.esValido(secreto)
 
     Column(

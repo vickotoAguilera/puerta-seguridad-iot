@@ -1,0 +1,7 @@
+-keep class cl.inacap.** { *; }
+-keep class org.tensorflow.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.hoho.android.usbserial.** { *; }
+-keep class androidx.camera.** { *; }
+-dontwarn org.tensorflow.**
+-dontwarn com.google.mlkit.**

@@ -23,8 +23,28 @@ android {
         versionName = "1.0"
         // Se leen de local.properties (no se suben a git)
         buildConfigField("String", "SERVER_URL", "\"${local.getProperty("servidor.url", "http://10.0.2.2:8000")}\"")
+        if (project.hasProperty("soloArm64")) {
+            ndk { abiFilters += "arm64-v8a" }
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
+    buildTypes {
+        // Solo para pruebas y la demo: el login de la versión debug viene completado con demo.usuario / demo.clave
+        // de local.properties (no se sube a git). La versión release siempre trae los campos vacíos.
+        fun literal(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+        debug {
+            buildConfigField("String", "DEMO_USUARIO", literal(local.getProperty("demo.usuario", "")))
+            buildConfigField("String", "DEMO_CLAVE", literal(local.getProperty("demo.clave", "")))
+        }
+        release {
+            buildConfigField("String", "DEMO_USUARIO", "\"\"")
+            buildConfigField("String", "DEMO_CLAVE", "\"\"")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

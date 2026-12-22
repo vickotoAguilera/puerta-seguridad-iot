@@ -10,6 +10,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlipCameraAndroid
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -35,11 +37,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,7 +69,7 @@ fun PantallaEscaner(vm: ScanViewModel) {
         CamaraAnalizada(vm, frontal)
         MarcoEscaneo(estado)
 
-        // Degradado oscuro: el encabezado se lee aunque la cámara muestre una escena clara
+        // Degradado oscuro: encabezado limpio; todos los botones viven abajo al alcance del pulgar
         Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color(0xE60B1020), Color(0x990B1020), Color.Transparent)))
@@ -73,39 +77,99 @@ fun PantallaEscaner(vm: ScanViewModel) {
         ) {
             Text("Control de Acceso", fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(sesion?.let { "${it.nombre} · ${it.rol}" } ?: "", color = TextoSuave, fontSize = 14.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IndicadorRed(enLinea, pendientes, Modifier.weight(1f))
-                IconButton(onClick = { frontal = !frontal }) {
-                    Icon(Icons.Default.FlipCameraAndroid, "Cambiar cámara", tint = Color.White)
-                }
-                if (sesion?.esAdmin == true) {
-                    IconButton(onClick = vm::abrirEnrolamiento) {
-                        Icon(Icons.Default.PersonAdd, "Enrolar persona", tint = Color.White)
-                    }
-                    IconButton(onClick = { vm.ir(Pantalla.Puerta) }) {
-                        Icon(Icons.Default.MeetingRoom, "Control de puerta", tint = Color.White)
-                    }
-                }
-                IconButton(onClick = { vm.ir(Pantalla.Historial) }) {
-                    Icon(Icons.Default.History, "Historial", tint = Color.White)
-                }
-                IconButton(onClick = { vm.cerrarSesion() }) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, "Cerrar sesión", tint = Color.White)
-                }
-            }
+            Spacer(Modifier.height(6.dp))
+            IndicadorRed(enLinea, pendientes)
         }
 
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(20.dp)) {
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x990B1020), Color(0xE60B1020))))
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (enrol == Enrolamiento.Cerrado) {
                 AnimatedContent(
                     targetState = estado,
                     transitionSpec = { (fadeIn() + slideInVertically { it / 3 }) togetherWith fadeOut() },
                     label = "panel",
                 ) { e -> PanelEstado(e) }
+                BarraAccionesInferior(
+                    esAdmin = sesion?.esAdmin == true,
+                    onCambiarCamara = { frontal = !frontal },
+                    onEnrolar = vm::abrirEnrolamiento,
+                    onPersonas = { vm.ir(Pantalla.Personas) },
+                    onPuerta = { vm.ir(Pantalla.Puerta) },
+                    onHistorial = { vm.ir(Pantalla.Historial) },
+                    onSalir = { vm.cerrarSesion() },
+                )
             } else {
                 PanelEnrolar(enrol, vm)
             }
         }
+    }
+}
+
+@Composable
+private fun BarraAccionesInferior(
+    esAdmin: Boolean,
+    onCambiarCamara: () -> Unit,
+    onEnrolar: () -> Unit,
+    onPersonas: () -> Unit,
+    onPuerta: () -> Unit,
+    onHistorial: () -> Unit,
+    onSalir: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Superficie.copy(alpha = 0.95f),
+        tonalElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BotonBarra(Icons.Default.FlipCameraAndroid, "Cámara", onCambiarCamara, Modifier.weight(1f))
+            if (esAdmin) {
+                BotonBarra(Icons.Default.PersonAdd, "Enrolar", onEnrolar, Modifier.weight(1f), acento = true)
+                BotonBarra(Icons.Default.Group, "Personas", onPersonas, Modifier.weight(1f))
+                BotonBarra(Icons.Default.MeetingRoom, "Puerta", onPuerta, Modifier.weight(1f))
+            }
+            BotonBarra(Icons.Default.History, "Historial", onHistorial, Modifier.weight(1f))
+            BotonBarra(Icons.AutoMirrored.Filled.Logout, "Salir", onSalir, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun BotonBarra(
+    icono: ImageVector,
+    etiqueta: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    acento: Boolean = false,
+) {
+    val color = if (acento) Primario else Color.White
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(icono, etiqueta, tint = color, modifier = Modifier.size(22.dp))
+        Text(
+            etiqueta,
+            color = if (acento) Primario else TextoSuave,
+            fontSize = 10.sp,
+            fontWeight = if (acento) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
     }
 }
 
@@ -248,6 +312,9 @@ private fun PanelEnrolar(e: Enrolamiento, vm: ScanViewModel) {
                 is Enrolamiento.Capturando -> {
                     Text("Mira a la cámara", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("Gira levemente la cabeza entre capturas.", color = TextoSuave, fontSize = 14.sp)
+                    e.aviso?.let {
+                        Text(it, color = Denegado, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     LinearProgressIndicator(progress = { e.n / e.total.toFloat() }, modifier = Modifier.fillMaxWidth())
                     Text("${e.n} de ${e.total}", color = TextoSuave)
                     TextButton(onClick = vm::cerrarEnrolamiento) { Text("Cancelar") }

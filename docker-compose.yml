@@ -18,6 +18,8 @@ services:
       ADMIN_CONTRASENA: ${ADMIN_CONTRASENA:-}
       PUERTA_URL: ${PUERTA_URL:-}
       PUERTA_TOKEN: ${PUERTA_TOKEN:-}
+      UMBRAL_ROSTRO: ${UMBRAL_ROSTRO:-0.70}
+      MARGEN_ROSTRO: ${MARGEN_ROSTRO:-0.05}
     ports:
       - "8000:8000"
     depends_on:

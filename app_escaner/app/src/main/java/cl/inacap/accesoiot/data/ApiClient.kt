@@ -20,7 +20,15 @@ data class Resultado(
     val sesionVencida: Boolean = false,
 )
 data class UsuarioNuevo(val id: Int, val secreto: String)
-data class AccesoServidor(val id: Int, val usuarioId: Int?, val permitido: Boolean, val motivo: String, val fecha: String)
+data class PersonaRegistrada(val id: Int, val nombre: String, val activo: Boolean, val rostros: Int)
+data class AccesoServidor(
+    val id: Int,
+    val usuarioId: Int?,
+    val nombre: String?,
+    val permitido: Boolean,
+    val motivo: String,
+    val fecha: String,
+)
 
 /** [codigo] es el HTTP recibido (0 si no hubo respuesta); 401 significa sesión vencida. */
 class ApiException(mensaje: String, val codigo: Int = 0) : Exception(mensaje)
@@ -124,18 +132,33 @@ object ApiClient {
         try { solicitar("POST", "/api/auth/logout", null, token) } catch (_: Exception) {}
     }
 
+    private fun leerDetalle(r: Respuesta): String? =
+        runCatching { JSONObject(r.cuerpo).optString("detail").takeIf { it.isNotBlank() && it != "null" } }.getOrNull()
+
     private fun comprobar(r: Respuesta, mensaje: String) {
         when (r.codigo) {
             in 200..299 -> Unit
             401 -> throw ApiException("Sesión vencida", 401)
             403 -> throw ApiException("Requiere rol de administrador", 403)
-            else -> throw ApiException("$mensaje (${r.codigo})", r.codigo)
+            422 -> throw ApiException(leerDetalle(r) ?: "$mensaje (422)", 422)
+            else -> throw ApiException(leerDetalle(r) ?: "$mensaje (${r.codigo})", r.codigo)
         }
     }
 
     suspend fun crearUsuario(token: String, nombre: String): UsuarioNuevo {
         val r = solicitarOError("POST", "/api/usuarios", JSONObject().put("nombre", nombre), token)
         comprobar(r, "No se pudo crear el usuario")
+        return JSONObject(r.cuerpo).let { UsuarioNuevo(it.getInt("id"), it.getString("secreto")) }
+    }
+
+    /** Crea la persona y sus vectores faciales en una sola transacción (sin usuarios huérfanos). */
+    suspend fun crearUsuarioConRostro(token: String, nombre: String, vectores: List<FloatArray>): UsuarioNuevo {
+        val cuerpo = JSONObject()
+            .put("nombre", nombre)
+            .put("consentimiento", true)
+            .put("vectores", JSONArray().also { arr -> vectores.forEach { arr.put(aJson(it)) } })
+        val r = solicitarOError("POST", "/api/usuarios/con-rostro", cuerpo, token)
+        comprobar(r, "No se pudo guardar el rostro")
         return JSONObject(r.cuerpo).let { UsuarioNuevo(it.getInt("id"), it.getString("secreto")) }
     }
 
@@ -147,6 +170,27 @@ object ApiClient {
         comprobar(solicitarOError("POST", "/api/rostros/enrolar", cuerpo, token), "No se pudo guardar el rostro")
     }
 
+    suspend fun usuarios(token: String): List<PersonaRegistrada> {
+        val r = solicitarOError("GET", "/api/usuarios", null, token)
+        comprobar(r, "No se pudo leer la lista de personas")
+        val arr = JSONArray(r.cuerpo)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            PersonaRegistrada(o.getInt("id"), o.getString("nombre"), o.optBoolean("activo", true), o.optInt("rostros", 0))
+        }
+    }
+
+    suspend fun borrarRostro(token: String, usuarioId: Int): Int {
+        val r = solicitarOError("DELETE", "/api/rostros/$usuarioId", null, token)
+        comprobar(r, "No se pudieron eliminar los datos faciales")
+        return JSONObject(r.cuerpo).optInt("eliminados", 0)
+    }
+
+    suspend fun borrarUsuario(token: String, usuarioId: Int) {
+        val r = solicitarOError("DELETE", "/api/usuarios/$usuarioId", null, token)
+        comprobar(r, "No se pudo eliminar la persona")
+    }
+
     suspend fun accesos(token: String, limite: Int = 50): List<AccesoServidor> {
         val r = solicitarOError("GET", "/api/accesos?limite=$limite", null, token)
         comprobar(r, "No se pudo leer el historial")
@@ -156,6 +200,7 @@ object ApiClient {
             AccesoServidor(
                 o.optInt("id"),
                 if (o.isNull("usuario_id")) null else o.optInt("usuario_id"),
+                o.optString("nombre").takeIf { n -> n.isNotBlank() && n != "null" },
                 o.optBoolean("permitido"),
                 o.optString("motivo"),
                 o.optString("fecha"),

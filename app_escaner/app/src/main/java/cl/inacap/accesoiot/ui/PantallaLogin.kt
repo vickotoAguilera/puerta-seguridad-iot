@@ -1,5 +1,6 @@
 package cl.inacap.accesoiot.ui
 
+import cl.inacap.accesoiot.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,8 +25,8 @@ import cl.inacap.accesoiot.data.validarCredenciales
 @Composable
 fun PantallaLogin(urlInicial: String, cargando: Boolean, error: String?, onIngresar: (String, String, String) -> Unit) {
     var urlServidor by remember { mutableStateOf(urlInicial) }
-    var usuario by remember { mutableStateOf("") }
-    var clave by remember { mutableStateOf("") }
+    var usuario by remember { mutableStateOf(BuildConfig.DEMO_USUARIO) }
+    var clave by remember { mutableStateOf(BuildConfig.DEMO_CLAVE) }
     var visible by remember { mutableStateOf(false) }
     val invalido = validarCredenciales(usuario, clave)
 

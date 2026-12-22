@@ -193,3 +193,107 @@ def test_puerta_offline_devuelve_503(cliente, monkeypatch):
 def test_control_manual_de_puerta_solo_admin(cliente):
     h = crear_operador(cliente)
     assert cliente.get("/api/puerta/abrir", headers=h).status_code == 403
+
+
+# ---------- Biometría facial (multi-persona y atomicidad) ----------
+
+def _vec(indice: int, ruido: float = 0.0) -> list[float]:
+    v = [0.0] * main.DIM_VECTOR
+    v[indice] = 1.0
+    if ruido:
+        v[(indice + 1) % main.DIM_VECTOR] = ruido
+    return v
+
+
+def test_enrolar_y_validar_multiples_personas(cliente):
+    admin = login(cliente)
+    guardia = crear_operador(cliente)
+    u1 = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Victor", "consentimiento": True, "vectores": [_vec(0, 0.01), _vec(0, 0.02), _vec(0, 0.03)]
+    })
+    u2 = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Brayan", "consentimiento": True, "vectores": [_vec(10, 0.01), _vec(10, 0.02), _vec(10, 0.03)]
+    })
+    assert u1.status_code == 200 and u2.status_code == 200
+    assert u1.json()["id"] != u2.json()["id"]
+
+    r1 = cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(0)}).json()
+    r2 = cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(10)}).json()
+    desconocido = cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(50)}).json()
+    ambiguo_v = [0.0] * main.DIM_VECTOR
+    ambiguo_v[0] = 0.707
+    ambiguo_v[10] = 0.707
+    ambiguo = cliente.post("/api/validar-rostro", headers=guardia, json={"vector": ambiguo_v}).json()
+
+    assert r1["permitido"] is True and r1["nombre"] == "Victor"
+    assert r2["permitido"] is True and r2["nombre"] == "Brayan"
+    assert desconocido["permitido"] is False and "no reconocido" in desconocido["motivo"].lower()
+    assert ambiguo["permitido"] is False and "ambiguo" in ambiguo["motivo"].lower()
+
+
+def test_enrolar_atomico_no_crea_usuario_huerfano(cliente):
+    admin = login(cliente)
+    sin_consent = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "SinConsent", "consentimiento": False, "vectores": [_vec(0), _vec(0), _vec(0)]
+    })
+    assert sin_consent.status_code == 422
+    mezclados = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Mezclados", "consentimiento": True, "vectores": [_vec(0), _vec(0), _vec(10), _vec(10), _vec(10)]
+    })
+    assert mezclados.status_code == 422
+    usuarios = cliente.get("/api/usuarios", headers=admin).json()
+    assert usuarios == []
+
+
+def test_listar_usuarios_y_borrar_rostro(cliente):
+    admin = login(cliente)
+    guardia = crear_operador(cliente)
+    u1 = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Ana", "consentimiento": True, "vectores": [_vec(2), _vec(2), _vec(2)]
+    }).json()
+    cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Luis", "consentimiento": True, "vectores": [_vec(20), _vec(20), _vec(20)]
+    })
+    assert cliente.get("/api/usuarios", headers=guardia).status_code == 403
+    lista = cliente.get("/api/usuarios", headers=admin).json()
+    assert len(lista) == 2 and all("secreto" not in u for u in lista)
+    assert lista[0]["rostros"] == 3 and lista[1]["rostros"] == 3
+
+    borrado = cliente.delete(f"/api/rostros/{u1['id']}", headers=admin).json()
+    assert borrado == {"ok": True, "eliminados": 3}
+    assert cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(2)}).json()["permitido"] is False
+    assert cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(20)}).json()["nombre"] == "Luis"
+
+
+def test_accesos_incluye_nombre_de_persona(cliente):
+    admin = login(cliente)
+    guardia = crear_operador(cliente)
+    cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Profe", "consentimiento": True, "vectores": [_vec(5), _vec(5), _vec(5)]
+    })
+    cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(5)})
+    cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(99)})
+    filas = cliente.get("/api/accesos", headers=guardia).json()
+    assert filas[0]["nombre"] is None and filas[0]["permitido"] is False
+    assert filas[1]["nombre"] == "Profe" and filas[1]["permitido"] is True
+
+
+def test_eliminar_usuario_conserva_historial_y_borra_rostro(cliente):
+    admin = login(cliente)
+    guardia = crear_operador(cliente)
+    u = cliente.post("/api/usuarios/con-rostro", headers=admin, json={
+        "nombre": "Temporal", "consentimiento": True, "vectores": [_vec(7), _vec(7), _vec(7)]
+    }).json()
+    assert cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(7)}).json()["permitido"] is True
+    assert cliente.delete(f"/api/usuarios/{u['id']}", headers=guardia).status_code == 403
+
+    r = cliente.delete(f"/api/usuarios/{u['id']}", headers=admin)
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "id": u["id"], "nombre": "Temporal", "rostros_eliminados": 3}
+    assert cliente.get("/api/usuarios", headers=admin).json() == []
+    assert cliente.post("/api/validar-rostro", headers=guardia, json={"vector": _vec(7)}).json()["permitido"] is False
+
+    accesos = cliente.get("/api/accesos", headers=guardia).json()
+    assert len(accesos) == 2
+    assert accesos[1]["permitido"] is True and accesos[1]["usuario_id"] is None and accesos[1]["nombre"] is None
+    assert cliente.delete(f"/api/usuarios/{u['id']}", headers=admin).status_code == 404

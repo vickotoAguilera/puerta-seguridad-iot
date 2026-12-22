@@ -14,6 +14,7 @@ import cl.inacap.accesoiot.ui.PantallaControlPuerta
 import cl.inacap.accesoiot.ui.PantallaEscaner
 import cl.inacap.accesoiot.ui.PantallaHistorial
 import cl.inacap.accesoiot.ui.PantallaLogin
+import cl.inacap.accesoiot.ui.PantallaPersonas
 import cl.inacap.accesoiot.ui.PermisoCamara
 
 class MainActivity : ComponentActivity() {
@@ -28,7 +29,7 @@ class MainActivity : ComponentActivity() {
                 val pedir = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permiso = it }
                 LaunchedEffect(Unit) { pedir.launch(Manifest.permission.CAMERA) }
 
-                BackHandler(enabled = pantalla == Pantalla.Historial || pantalla == Pantalla.Puerta) { vm.ir(Pantalla.Escaner) }
+                BackHandler(enabled = pantalla == Pantalla.Historial || pantalla == Pantalla.Puerta || pantalla == Pantalla.Personas) { vm.ir(Pantalla.Escaner) }
 
                 when (pantalla) {
                     Pantalla.Login -> {
@@ -39,6 +40,14 @@ class MainActivity : ComponentActivity() {
                     Pantalla.Escaner -> if (permiso) PantallaEscaner(vm) else PermisoCamara { pedir.launch(Manifest.permission.CAMERA) }
                     Pantalla.Historial -> PantallaHistorial(vm) { vm.ir(Pantalla.Escaner) }
                     Pantalla.Puerta -> PantallaControlPuerta(vm) { vm.ir(Pantalla.Escaner) }
+                    Pantalla.Personas -> PantallaPersonas(
+                        vm = vm,
+                        onVolver = { vm.ir(Pantalla.Escaner) },
+                        onEnrolar = {
+                            vm.ir(Pantalla.Escaner)
+                            vm.abrirEnrolamiento()
+                        },
+                    )
                 }
             }
         }

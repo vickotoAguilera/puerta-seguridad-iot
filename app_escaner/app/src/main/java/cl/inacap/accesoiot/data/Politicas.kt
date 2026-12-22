@@ -8,6 +8,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.math.sqrt
 
 // Lógica pura (sin Android) para poder probarla en la JVM.
 
@@ -15,6 +16,7 @@ const val MAX_REINTENTOS = 3
 const val MAX_COLA = 500
 const val MAX_LOTE = 200
 const val MAX_DETALLE = 120
+const val UMBRAL_CONSISTENCIA_ENROLAMIENTO = 0.50f
 
 data class Evento(
     val uuid: String,
@@ -84,3 +86,27 @@ fun validarCredenciales(usuario: String, contrasena: String): String? = when {
     contrasena.length !in 8..128 -> "La contraseña debe tener entre 8 y 128 caracteres"
     else -> null
 }
+
+/** Similitud coseno entre dos vectores; devuelve 0 si alguno es nulo o difieren en largo. */
+fun similitudCoseno(a: FloatArray, b: FloatArray): Float {
+    if (a.size != b.size || a.isEmpty()) return 0f
+    var punto = 0.0
+    var normaA = 0.0
+    var normaB = 0.0
+    for (i in a.indices) {
+        val x = a[i].toDouble()
+        val y = b[i].toDouble()
+        punto += x * y
+        normaA += x * x
+        normaB += y * y
+    }
+    if (normaA == 0.0 || normaB == 0.0) return 0f
+    return (punto / (sqrt(normaA) * sqrt(normaB))).toFloat()
+}
+
+/** Evita mezclar rostros de personas distintas dentro del mismo enrolamiento. */
+fun muestraConsistente(
+    muestras: List<FloatArray>,
+    nueva: FloatArray,
+    umbral: Float = UMBRAL_CONSISTENCIA_ENROLAMIENTO,
+): Boolean = muestras.all { similitudCoseno(it, nueva) >= umbral }

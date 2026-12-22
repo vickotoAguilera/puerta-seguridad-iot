@@ -51,6 +51,9 @@ def modo_wifi() -> None:
     with serial.Serial(puerto, 115200, timeout=1) as ser:
         time.sleep(0.5)
         ser.reset_input_buffer()
+        ser.write(b"W:OFF\n")
+        time.sleep(0.5)
+        ser.reset_input_buffer()
         ser.write(b"W:SCAN\n")
 
         redes: list[tuple[str, str]] = []
@@ -100,7 +103,7 @@ def modo_wifi() -> None:
             actualizar_env_puerta_url(url_encontrada)
             resp = input("\nReiniciar contenedor API de Docker para aplicar la IP? [S/n]: ").strip().lower()
             if resp in ("", "s", "si"):
-                os.system("docker compose up -d api")
+                os.system("docker compose -p aplicacionesmoviles up -d api")
         else:
             print("\nNo se recibio IP en 15 s. Verifica la contraseña o que la red sea 2.4 GHz.")
 

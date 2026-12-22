@@ -10,12 +10,14 @@ import cl.inacap.accesoiot.data.ApiClient
 import cl.inacap.accesoiot.data.ApiException
 import cl.inacap.accesoiot.data.BaseLocal
 import cl.inacap.accesoiot.data.MonitorRed
+import cl.inacap.accesoiot.data.PersonaRegistrada
 import cl.inacap.accesoiot.data.Registro
 import cl.inacap.accesoiot.data.Resultado
 import cl.inacap.accesoiot.data.Sesion
 import cl.inacap.accesoiot.data.Sincronizacion
 import cl.inacap.accesoiot.data.detalleOffline
 import cl.inacap.accesoiot.data.formatearFecha
+import cl.inacap.accesoiot.data.muestraConsistente
 import cl.inacap.accesoiot.data.nuevoEvento
 import cl.inacap.accesoiot.data.parsearIso
 import cl.inacap.accesoiot.data.validarCredenciales
@@ -39,12 +41,12 @@ sealed interface Enrolamiento {
     data object Cerrado : Enrolamiento
     data object Formulario : Enrolamiento
     data object Preparando : Enrolamiento
-    data class Capturando(val n: Int, val total: Int) : Enrolamiento
+    data class Capturando(val n: Int, val total: Int, val aviso: String? = null) : Enrolamiento
     data class Terminado(val id: Int, val nombre: String, val secreto: String) : Enrolamiento
     data class Falla(val mensaje: String) : Enrolamiento
 }
 
-enum class Pantalla { Login, Escaner, Historial, Puerta }
+enum class Pantalla { Login, Escaner, Historial, Puerta, Personas }
 
 /** Fila del historial, ya lista para mostrar (local o del servidor). */
 data class ItemHistorial(val fecha: String, val titulo: String, val detalle: String, val permitido: Boolean, val pendiente: Boolean)
@@ -92,11 +94,17 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     private val _consola = MutableStateFlow<List<String>>(emptyList())
     val consola: StateFlow<List<String>> = _consola
 
+    // Personas registradas (admin)
+    private val _personas = MutableStateFlow<List<PersonaRegistrada>>(emptyList())
+    val personas: StateFlow<List<PersonaRegistrada>> = _personas
+    private val _cargandoPersonas = MutableStateFlow(false)
+    val cargandoPersonas: StateFlow<Boolean> = _cargandoPersonas
+    private val _personasAviso = MutableStateFlow<String?>(null)
+    val personasAviso: StateFlow<String?> = _personasAviso
+
     private val muestras = mutableListOf<FloatArray>()
     private var ultimaMuestra = 0L
-    private var usuarioId = 0
     private var nombre = ""
-    private var secreto = ""
 
     val urlServidor: String get() = ApiClient.baseUrl
 
@@ -149,6 +157,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         _errorLogin.value = aviso
         cerrarEnrolamiento()
         _historial.value = emptyList()
+        _personas.value = emptyList()
+        _personasAviso.value = null
         _puertaEstado.value = null
         serial.desconectar()
         if (token != null) viewModelScope.launch { ApiClient.logout(token) }
@@ -156,8 +166,9 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ir(destino: Pantalla) {
         if (_sesion.value == null) return
-        if (destino == Pantalla.Puerta && _sesion.value?.esAdmin != true) return
+        if ((destino == Pantalla.Puerta || destino == Pantalla.Personas) && _sesion.value?.esAdmin != true) return
         if (destino == Pantalla.Historial) cargarLocal()
+        if (destino == Pantalla.Personas) cargarPersonas()
         _pantalla.value = destino
     }
 
@@ -225,42 +236,100 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Enrolamiento (solo admin) ----
     fun abrirEnrolamiento() { if (_sesion.value?.esAdmin == true) _enrol.value = Enrolamiento.Formulario }
-    fun cerrarEnrolamiento() { _enrol.value = Enrolamiento.Cerrado; muestras.clear(); secreto = "" }
+    fun cerrarEnrolamiento() { _enrol.value = Enrolamiento.Cerrado; muestras.clear() }
 
+    /** Primero captura las 5 muestras consistentes; solo al final crea el usuario + rostros en una transacción. */
     fun iniciarEnrolamiento(nombrePersona: String) {
-        val token = _sesion.value?.token ?: return
-        _enrol.value = Enrolamiento.Preparando
-        viewModelScope.launch {
-            try {
-                val u = ApiClient.crearUsuario(token, nombrePersona.trim())
-                usuarioId = u.id; nombre = nombrePersona.trim(); secreto = u.secreto
-                muestras.clear()
-                _enrol.value = Enrolamiento.Capturando(0, MUESTRAS)
-            } catch (e: ApiException) {
-                val m = manejar(e)
-                if (_sesion.value != null) _enrol.value = Enrolamiento.Falla(m)
-            }
-        }
+        if (_sesion.value?.esAdmin != true) return
+        nombre = nombrePersona.trim()
+        muestras.clear()
+        ultimaMuestra = 0L
+        _enrol.value = Enrolamiento.Capturando(0, MUESTRAS)
     }
 
     private fun capturar(vector: FloatArray) {
         val ahora = SystemClock.elapsedRealtime()
         if (ahora - ultimaMuestra < 700) return
         ultimaMuestra = ahora
+        if (!muestraConsistente(muestras, vector)) {
+            _enrol.value = Enrolamiento.Capturando(
+                muestras.size,
+                MUESTRAS,
+                "Se detectó otro rostro. Mantén solo a $nombre frente a la cámara",
+            )
+            return
+        }
         muestras.add(vector)
         _enrol.value = Enrolamiento.Capturando(muestras.size, MUESTRAS)
         if (muestras.size < MUESTRAS) return
         val token = _sesion.value?.token ?: return
+        val capturadas = muestras.toList()
         _enrol.value = Enrolamiento.Preparando
         viewModelScope.launch {
             try {
-                ApiClient.enrolar(token, usuarioId, muestras.toList())
-                _enrol.value = Enrolamiento.Terminado(usuarioId, nombre, secreto)
+                val u = ApiClient.crearUsuarioConRostro(token, nombre, capturadas)
+                _enrol.value = Enrolamiento.Terminado(u.id, nombre, u.secreto)
             } catch (e: ApiException) {
                 val m = manejar(e)
                 if (_sesion.value != null) _enrol.value = Enrolamiento.Falla(m)
             } finally {
                 muestras.clear()
+            }
+        }
+    }
+
+    // ---- Personas registradas (solo admin) ----
+    fun cargarPersonas() {
+        val token = _sesion.value?.token ?: return
+        if (_cargandoPersonas.value) return
+        _cargandoPersonas.value = true
+        _personasAviso.value = null
+        viewModelScope.launch {
+            try {
+                _personas.value = ApiClient.usuarios(token)
+            } catch (e: ApiException) {
+                val m = manejar(e)
+                if (_sesion.value != null) _personasAviso.value = m
+            } finally {
+                _cargandoPersonas.value = false
+            }
+        }
+    }
+
+    fun borrarRostro(usuarioId: Int, nombrePersona: String) {
+        val token = _sesion.value?.token ?: return
+        if (_cargandoPersonas.value) return
+        _cargandoPersonas.value = true
+        _personasAviso.value = null
+        viewModelScope.launch {
+            try {
+                val eliminados = ApiClient.borrarRostro(token, usuarioId)
+                _personas.value = ApiClient.usuarios(token)
+                _personasAviso.value = "Se eliminaron $eliminados vectores faciales de $nombrePersona"
+            } catch (e: ApiException) {
+                val m = manejar(e)
+                if (_sesion.value != null) _personasAviso.value = m
+            } finally {
+                _cargandoPersonas.value = false
+            }
+        }
+    }
+
+    fun borrarUsuario(usuarioId: Int, nombrePersona: String) {
+        val token = _sesion.value?.token ?: return
+        if (_cargandoPersonas.value) return
+        _cargandoPersonas.value = true
+        _personasAviso.value = null
+        viewModelScope.launch {
+            try {
+                ApiClient.borrarUsuario(token, usuarioId)
+                _personas.value = ApiClient.usuarios(token)
+                _personasAviso.value = "Se eliminó a $nombrePersona"
+            } catch (e: ApiException) {
+                val m = manejar(e)
+                if (_sesion.value != null) _personasAviso.value = m
+            } finally {
+                _cargandoPersonas.value = false
             }
         }
     }
@@ -300,7 +369,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun AccesoServidor.aItem() = ItemHistorial(
         parsearIso(fecha)?.let(::formatearFecha) ?: fecha,
-        usuarioId?.let { "Usuario $it" } ?: "Desconocido",
+        nombre ?: usuarioId?.let { "Usuario $it" } ?: "Desconocido",
         motivo, permitido, false,
     )
 
